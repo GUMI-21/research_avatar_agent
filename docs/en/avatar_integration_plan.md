@@ -30,8 +30,9 @@ Automatic progress updates, separate presentation tables and Unity playback are 
 Courses can be queried/selected through the API but are not automatically Agent Skills
 and are now injected for bound Session Runs. RunExecutionService/WebSocket select teaching
 from the binding; unbound WS Sessions retain the Workspace path, while HTTP teaching requires binding.
-Presentation persistence/progress and pre-success commit ordering come next.
-Live-model teaching quality still needs separate acceptance.
+**Batch 8 is next.** Commit the teaching reply, presentation, turn progress,
+successful Run status and terminal event in one transaction before publishing
+success to clients. Live-model teaching quality still needs separate acceptance.
 
 ## 1. Experience and scope
 
@@ -42,6 +43,14 @@ Use short explanation → demonstration → one question → wait → hint/feedb
 Scripts guide teaching; the server controls selected lessons and confirmed
 progress. Showing a character is not evidence of mastery. Text feedback must not
 claim to hear pronunciation, assess handwriting or measure the student's feelings.
+
+Use same-call LLM expression suggestions as the baseline for later experiments.
+Use fixed dialogues from the same lesson to check the reply and expression after a
+first correct answer, a first mistake, repeated mistakes and a request for help.
+For example, after repeated mistakes, give a gentle correction and one hint, with
+a neutral expression or a small nod. See the [research plan](research_plan.md) for
+structured planning of teaching strategy, affective intent and future speech style,
+and for comparisons with rules and independent emotion analysis.
 
 | Stage | Deliverable | Acceptance |
 | --- | --- | --- |
@@ -70,7 +79,7 @@ hiragana-vowels.
 - Selectable lessons must be declared and match exactly one unindented level-two heading (## lesson-id) outside code fences; support headings cannot be selected.
 - CourseSelection validates format and CourseCatalog.resolve rejects missing courses/lessons; TeachingService uses this check for initial binding.
 - Immutable course snapshots and bounded reads are implemented. Refresh replaces the complete catalog only after validation; failure retains the old catalog.
-- Original-byte hashes accompany content; edits require explicit refresh. Per-Run version pinning/progress migration still belong to later teaching-execution batches.
+- Original-byte hashes accompany content. Edits require explicit refresh. Runs already check the bound hash before execution. Lesson changes and version migration are deferred.
 - Courses are public administrator-provided material. Student messages/state remain client-scoped.
 - Skills cannot grant tools or override server output schemas.
 
@@ -79,6 +88,9 @@ and [Japan Foundation resources](https://www.erin.jpf.go.jp/en/extra/syllabary/)
 Teaching prompts and sequence are project-authored.
 
 ## 3. Architecture
+
+This is the target flow. Later batches add separate presentation and progress
+persistence and the `avatar_control` event.
 
     Avatar API → CourseCatalog / TeachingService → existing RunExecutionService
       → course snapshot, recent dialogue, existing memory/RAG → Native / LangGraph
@@ -219,8 +231,8 @@ by client_id plus IDs.
 Retain X-Client-ID/WS scope, not authentication; the course list is shared public administrator metadata.
 Missing configurations/resources, cross-client access and unavailable courses/lessons return 404;
 non-Native binding returns 409, invalid input 422. Identical course/lesson/hash PUTs preserve
-progress, version and timestamps. Lesson changes or script upgrades return 409 until Run guards
-and version migration are implemented. Stored configurations remain readable after catalog
+progress, version and timestamps. Lesson changes or script upgrades return 409 pending
+rules for switching lessons and migrating versions. Stored configurations remain readable after catalog
 removal for audit, but PUT still validates the catalog; old script execution is not guaranteed.
 Legacy POST /api/v1/unity/chat remains unchanged; Unity must explicitly migrate
 to the new pipeline rather than silently changing its neutral/idle behavior.
@@ -230,11 +242,12 @@ and foreign key, allowing one configuration per conversation. completed_turns
 starts at 0 and counts committed turns, not mastery; state_version starts at 1
 for future optimistic updates. Progress updates and optimistic state-version checks are not implemented.
 course_version stores the script SHA256 at binding time, not an archived script.
-Binding and each WS execution validate course/Native and the bound script version before execution.
+Binding and each HTTP/WS teaching execution validate the course, Native runtime and bound script version.
 Repository methods only flush; Service commits/rolls back and logs successful commits.
 Primary-key conflicts return 409 so callers can retry.
-The Run-presentation table remains planned for suggestions, controls, fallback
-and latency. Do not duplicate chat or write per-frame records.
+The planned Run presentation table stores the course and output versions,
+validated controls and fallback reason. Use run_id to link to the existing
+reply, Usage and latency records. Store only fields needed for presentation.
 Courses are read-only to conversations.
 
 ## 6. Correctness
@@ -242,8 +255,8 @@ Courses are read-only to conversations.
 - **Language/quality:** require English explanations while allowing Japanese/romaji. Language metadata validation is not proof of output quality; live-model acceptance is separate.
 - **Joint generation:** reply/expressions share one call and existing Provider Usage, with no mandatory second affect charge.
 - **Parsing/fallback:** validate usable reply first. Invalid avatar alone preserves reply with a logged neutral fallback. Broken JSON/missing or blank reply/generation failures fail rather than fabricate teaching. Native parsing is wired to teaching HTTP and WS.
-- **Terminal order:** commit presentation/progress before the unique run_finished; retain the ordinary Workspace path.
-- **Cancellation/concurrency:** share an active-Run guard across teaching HTTP/WS. Cancellation stops remaining work without committing valid new commands/completed progress; stale snapshots cannot overwrite newer state.
+- **Terminal order (batch 8)**. Commit the teaching reply, presentation, turn progress, successful Run status and unique run_finished event in one transaction. Publish the terminal event after the commit succeeds.
+- **Cancellation/concurrency**. Teaching HTTP/WS share an active-Run guard. Cancellation or a write failure before commit rolls back the teaching result for that turn. A disconnect after commit can recover the successful state from durable events. Check the state version when updating progress.
 - **Replay:** planned avatar_control has command_id and expiration. Restore state without repeating expired one-shot actions; Unity behavior still needs live acceptance.
 - **Data/permissions:** lessons, answers and suggestions cannot expand permissions. No hidden chain of thought, secrets or full sensitive content in ordinary logs.
 - **Traceability:** course/lesson/hash, output version, model, Usage status, latency and fallback. Report engineering, live teaching and Unity acceptance separately.
@@ -263,12 +276,12 @@ Each backend batch runs appropriate tests/full unittest and pauses for review.
 | 5 (implemented) | Internal teaching request/context/policy preparation | services/teaching.py, adapters/agent/, orchestration/ | Course budget/version, preserved memory/RAG, no tools/handoff, Workspace regression; public wiring deferred |
 | 6 (implemented) | Joint-output parser/plain reply/fallback | services/teaching_output.py, adapters/agent/native.py | No raw JSON leakage, invalid-avatar fallback, bad-reply failure, buffer bounds and retained Usage |
 | 7A (implemented) | WS teaching bridge/shared Session guard | services/run_execution.py, services/session_run_guard.py, api/ | Multi-turn, binding selection, cross-connection/binding conflicts, preflight, cancel/disconnect cleanup |
-| 7B (current) | HTTP Native bridge | schemas/, services/teaching_chat.py, api/routes/teaching.py | Same WS execution/guard, bidirectional HTTP/WS conflicts, Message/Run, sanitized errors; stage A engineering |
-| 8 | Presentation persistence/pre-terminal commits | models/, repositories/, services/ | One result/turn, snapshot versions, no cancelled progress |
+| 7B (implemented) | HTTP Native bridge | schemas/, services/teaching_chat.py, api/routes/teaching.py | Same WS execution/guard, bidirectional HTTP/WS conflicts, Message/Run, sanitized errors; stage A engineering |
+| 8 (next) | Presentation storage and teaching success transaction | models/, migrations/, repositories/, services/ | One presentation and one turn increment per run_id, recorded course version, checked state version, commit failure and cancellation coverage |
 | 9 | Avatar events/query/preview | schemas/run_stream.py, services/run_event.py, api/ | Fields, expiration, durable replay, deduplication contract |
 | 10 | Client event compatibility/stream integration | web/src/shared/api/, server/app/ | Reply-only teaching, ordinary chat unchanged; B |
 | 11 | Failure/cancel/disconnect/Usage regression | tests/, necessary Service fixes | Terminal correctness, no duplicate cost/state/actions, unused ports harmless |
-| 12 | Mac text demo/Unity handoff | server/scripts/, server/docs/, bilingual docs | Public course, dialogue fixtures, controls, explicit Unity acceptance; C |
+| 12 | Mac text demo/Unity handoff | server/scripts/, server/docs/, bilingual docs | Multi-turn teaching and expression-appropriateness cases, JSON controls, Usage/latency and pending Unity checks; C |
 
 Speech and separate emotion Providers are not implemented in these batches.
 Split batch ten into reviewable backend/frontend changes as needed.
@@ -280,10 +293,11 @@ Mac and .venv/Scripts/python.exe on Windows; migrate before startup and run full
 backend unittest per batch. Mock/controlled models verify plumbing, not teaching
 accuracy or actual model behavior.
 
-Cases include vowels, correct/incorrect answers, hints/review/pause, lesson
-switching, course-version changes, cross-client rejection, invalid JSON/expressions,
-cancellation and replay. With real model configuration, separately assess English
-explanations, kana/romaji accuracy, one question at a time and feedback.
+Cases include vowels, correct/incorrect answers, hints/review/pause, rejecting
+lesson changes on a bound Session, course-version conflicts, cross-client rejection,
+invalid JSON/expressions, cancellation and replay. With a live model, use fixed
+dialogues to check English explanations, kana/romaji accuracy, one question at a
+time, feedback quality and whether expressions fit the teaching objective.
 
 Without Unity, compilation, scenes, UniVRM APIs, actual expressions, action
 stop/deduplication, coordinates, interpolation, naturalness and audio sync remain

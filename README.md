@@ -19,10 +19,10 @@ RAG, restricted demo mode, and run/usage inspection.
 
 Workspace closeout covers the local engineering baseline, with real isolated
 Playwright transport checks and scripted-model tool-loop validation. Live Google
-accounts and autonomous cloud-model tool selection remain deferred. After
-closeout review, Avatar development reuses the existing backend. Course/output
-contracts, optional speech/emotion ports and a validated course catalog are
-implemented; teaching Session persistence and APIs are next.
+accounts and autonomous cloud-model tool selection remain deferred. Avatar
+teaching reuses the existing backend for course discovery, Native Session binding
+and HTTP/WebSocket execution. The backend validates the reply and expression
+from one model call. Per-turn presentation and progress persistence come next.
 See the [demo/handoff guide](docs/en/workspace_demo.md) for
 the reproducible presentation scope and remaining validation boundaries.
 

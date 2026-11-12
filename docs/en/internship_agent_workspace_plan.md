@@ -18,8 +18,9 @@ approvals, cancellation, reconnection, tool auditing and cross-platform checks.
 Mail/calendar tools and Skills are implemented. Live Google-account validation
 is deferred, and autonomous cloud-model tool selection still requires a real key.
 Use the Python Agent ecosystem with clear backend boundaries; Go experience is
-a complementary strength. The first Avatar batch adds a course seed and contracts,
-not a working teaching pipeline. Unity still uses the legacy ChatService.
+a complementary strength. Avatar supports course discovery, Native Session binding,
+same-call reply and expression validation, and shared HTTP/WebSocket teaching execution.
+The legacy Unity endpoint still uses its existing ChatService.
 
 ## Implemented baseline
 
@@ -83,7 +84,7 @@ clients without distributed infrastructure.
 The [Tool/MCP/Skill plan](tool_mcp_skill_plan.md) owns detailed scope and acceptance:
 
 1. Review the closeout fixes, startup instructions and [demo/handoff guide](workspace_demo.md) to confirm the Workspace engineering baseline.
-2. Follow the [Avatar backend plan](avatar_integration_plan.md): course discovery, Session/Native integration, then same-call reply/expression parsing.
+2. Follow the [Avatar backend plan](avatar_integration_plan.md) to commit per-turn presentation and progress, then complete event replay, JSON preview and the Mac demo.
 3. Defer live Google-account validation and autonomous cloud-model tool-selection acceptance until configuration is available; neither is marked as accepted.
 
 These are remaining acceptance areas, not a fixed batch count or delivery deadline. Split

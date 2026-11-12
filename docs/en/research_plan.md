@@ -15,16 +15,21 @@ non-emotional avatar and real teaching baselines?
 
 ## Proposed Research Focus
 
-Instead of building a general LLM avatar demo, this project focuses on an
-emotion-aware teaching avatar. The system uses an emotion model to transform
-teaching context and student state into facial expressions, gaze, nodding,
-gestures, and voice-related behavior.
+The research examines whether the tutor's expression fits the current teaching
+objective, such as giving a hint after repeated mistakes or acknowledging a
+correct answer. Three systems from the presentation inform the proposed design.
+
+- **Affective cues (EmoBERTa)**. A candidate analyzer can use the current answer and role-labeled dialogue history to estimate cues. The teaching policy uses the lesson objective and observable answers to decide whether to act on those cues.
+- **Teaching and expression planning (EmpaAva)**. Once the text baseline is stable, evaluate whether to record the teaching strategy (such as correction or a hint), affective intent (such as gentle encouragement) and expression suggestion in a structured plan. Evaluate speech style in the speech phase.
+- **Motion playback (Digital Einstein)**. The model suggests semantic gestures such as a nod. The backend validates them and Unity/VRM manages states, timing, blending and motion limits. Later Unity checks cover waiting, thinking and feedback. Check listening and audio synchronization once speech is available.
 
 ## Candidate Emotion Models
 
 - PAD/VAD model: useful for continuous expression and motion control
 - OCC model: useful for teaching-context appraisal, such as encouragement after
   mistakes or praise after progress
+- Emotion recognition in conversation (such as EmoBERTa): estimates cues from
+  speaker-aware context. Its suitability for tutoring dialogue needs evaluation.
 - LLM-assisted estimation: useful for extracting structured affective state from
   dialogue context
 
@@ -37,9 +42,15 @@ is neither the third PAD/VAD dimension nor a measurement of student emotion.
 
 - Text-only LLM tutor
 - 3D avatar tutor without emotional expression
+- Avatar tutor with same-call LLM expression suggestions (current backend baseline)
 - Rule-based emotional avatar tutor
-- Emotion-model-driven avatar tutor
+- Avatar tutor with an independent emotion analyzer providing cues and a teaching policy selecting expressions
 - Real teacher instruction as a reference condition
+
+For the three expression strategies, first hold the lesson, dialogue and tutor
+reply fixed. Compare whether expressions fit the teaching situation and measure
+added latency. Assess motion naturalness in Unity when available and design a
+separate study for learning outcomes.
 
 ## Evaluation Metrics
 
@@ -48,6 +59,7 @@ is neither the third PAD/VAD dimension nor a measurement of student emotion.
 - Engagement and motivation
 - Social presence
 - Trust and perceived friendliness
+- Fit between expression or gesture and the teaching objective
 - Naturalness of facial expressions and motion
 - End-to-end latency and module-level latency
 

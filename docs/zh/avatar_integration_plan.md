@@ -26,7 +26,7 @@ Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研�
 尚未实现自动进度更新、独立呈现表或 Unity 播放。
 课程已可通过 API 查询和选择，但不自动注册为普通 Agent Skill。
 RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；未绑定 Session 继续普通 Workspace 路径。
-下一批保存教学呈现与提交进度，固定成功终态前的事务顺序；真实模型教学质量仍待单独验收。
+**下一批是批次 8。** 在同一事务提交教学回复、呈现结果、轮次进度、Run 成功状态与终态事件，提交后才向客户端发布成功。真实模型教学质量仍待单独验收。
 
 ## 一、课程体验与首版范围
 
@@ -36,6 +36,9 @@ RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；�
 每轮使用“简短讲解 → 示范 → 一个问题 → 等待回答 → 提示/反馈/复习”的流程。
 课程脚本提供教学方法；课节选择和已确认进度由服务端维护，不因模型声称完成而自动认定掌握。
 只根据文本回答提供反馈，不声称已听到发音、识别笔迹或测量学生真实情绪。
+
+首版保留同轮 LLM 表情建议作为后续实验基线。用同一课节的固定对话覆盖首次答对、首次答错、连续答错和请求提示，检查回复和表情是否符合当前教学目的。例如，连续答错时给出温和纠正和一条提示，选择中性表情或轻微点头。
+教学策略、表达意图和未来语音风格的结构化规划，以及规则和独立情绪模型的对照，见 [研究计划](research_plan.md)。
 
 | 阶段 | 目标 | 验收 |
 | --- | --- | --- |
@@ -62,7 +65,7 @@ lesson_ids、适用场景及空 recommended_tools。正文用对应课节 ID 标
 - 目录只认可 lesson_ids 声明、且在代码围栏外恰好出现一次的无缩进二级标题（## lesson-id），辅助标题不能被选择。
 - CourseSelection 校验 ID 格式；CourseCatalog.resolve 进一步拒绝不存在的课程或课节，TeachingService 在首次绑定时使用该校验。
 - 课程对象为不可变快照，读取文件有字节上限；刷新在全部校验成功后原子替换，失败保留旧目录。
-- 内容与原始字节哈希一起保存；文件编辑后显式刷新才生效。后续每轮固定版本和进度迁移仍需教学执行批次实现。
+- 内容与原始字节哈希一起保存；文件编辑后显式刷新才生效。执行前已核对绑定哈希，切课和版本迁移后置。
 - 初版课程为公开的管理员提供内容；学生消息和教学状态仍按 client_id 隔离。
 - Skill 只提供教学指令，不扩大工具权限，也不能覆盖服务端输出契约。
 
@@ -70,6 +73,8 @@ lesson_ids、适用场景及空 recommended_tools。正文用对应课节 ID 标
 与 [国际交流基金资源](https://www.erin.jpf.go.jp/en/extra/syllabary/) 核对；教学流程和提示为项目自行编写。
 
 ## 三、架构与职责
+
+以下为目标链路。呈现结果和进度的独立持久化及 `avatar_control` 事件由后续批次实现。
 
     Avatar API → CourseCatalog / TeachingService → 已有 RunExecutionService
       → 课程快照、近期对话、现有记忆/RAG → Native / LangGraph
@@ -183,16 +188,16 @@ HTTP 返回整轮结果，不传输实时进度；客户端关闭 HTTP 连接不
 
 REST 沿用 X-Client-ID，WebSocket 沿用现有作用域，仍不是正式认证；课程列表是共享的管理员公开元数据。
 无配置、资源不存在、跨客户端访问或课程/课节不可用返回 404；非 Native 绑定返回 409；非法输入返回 422。
-相同课程/课节/哈希的重复 PUT 不重置进度、版本或时间；更换课节或脚本哈希返回 409，待运行守卫及版本迁移接好后再开放。
+相同课程/课节/哈希的重复 PUT 不重置进度、版本或时间；更换课节或脚本哈希返回 409，待定义切课和版本迁移规则后再开放。
 课程目录移除后仍可 GET 已存配置供审计，但 PUT 必须重新通过目录校验；这不代表旧脚本仍可执行。
 旧 POST /api/v1/unity/chat 继续兼容；后续 Unity 客户端明确迁移到新链，不自动改变旧 neutral/idle 行为。
 
 已新增 teaching_session_states 教学 Session 扩展表，session_id 同时作为主键和外键，
 每个对话最多一份配置。completed_turns 初始为 0，只表示已提交教学轮数，不表示掌握程度；
 state_version 初始为 1，为后续乐观并发更新预留，目前尚未实现进度更新或状态版本的乐观并发控制。
-course_version 保存绑定时脚本 SHA256，不归档正文；绑定和每次 WS 执行前均校验课程/Native 与脚本版本。
+course_version 保存绑定时脚本 SHA256，不归档正文；绑定和每次 HTTP/WS 教学执行前均校验课程/Native 与脚本版本。
 Repository 只 flush，Service 提交/回滚并记录提交成功日志；主键冲突映射为 409，客户端可重试。
-Run 呈现表仍待新增，用于保存表情建议、最终控制、降级原因和耗时；不复制聊天全文、不逐帧写库。
+Run 呈现表仍待新增，用于保存课程与输出版本、校验后的控制和降级原因。以 run_id 关联已有回复、Usage 和耗时，表中只保存呈现所需的字段。
 课程内容只读，教学对话不通过工具修改服务器脚本。
 
 ## 六、运行与验收规则
@@ -202,9 +207,8 @@ Run 呈现表仍待新增，用于保存表情建议、最终控制、降级原�
 - **联合生成**：回复与表情来自同一次 LLM 调用，Usage 使用现有 Provider 报告，不存在默认第二次情绪计费。
 - **解析与降级**：先验证可用 reply；只有 avatar 非法时保留回复并回退中性，记录原因。
   整体 JSON 损坏、reply 缺失/空白或生成失败则失败，不伪造教学回答。Native 解析已接入教学 HTTP 与 WebSocket。
-- **终态**：课程进度与呈现结果完成处理后才发布唯一 run_finished；普通 Workspace 保持原路径。
-- **取消与并发**：同教学 Session 的 HTTP/WS 共用活跃 Run 守卫。取消终止剩余工作，
-  不提交新的有效动作或已完成进度，过期状态不能覆盖更新版本。
+- **终态（批次 8）**：教学回复、呈现结果、轮次进度、Run 成功状态和唯一的 run_finished 事件在同一事务提交。提交成功后才对外发布终态。
+- **取消与并发**：同教学 Session 的 HTTP/WS 共用活跃 Run 守卫。提交前的取消或写入失败回滚本轮教学结果。提交后断连时，从持久事件恢复成功状态。进度更新须校验状态版本。
 - **补发与动作**：计划增加 avatar_control 扩展事件、command_id 和有效期限。
   事件重放恢复状态展示，不应再次播放过期的一次性动作；Unity 端实现仍需实机验证。
 - **数据与权限**：课件、用户回答和模型建议不能扩大权限；不记录隐藏思维链、密钥或完整敏感内容到普通日志。
@@ -225,12 +229,12 @@ Run 呈现表仍待新增，用于保存表情建议、最终控制、降级原�
 | 5（已实现） | 内部教学请求准备、脚本上下文与权限约束 | services/teaching.py、adapters/agent/、orchestration/ | 课程预算/版本、保留记忆/RAG、禁止工具/handoff、Workspace 回归；公开执行桥接后置 |
 | 6（已实现） | 联合输出解析、纯文本提取及表情回退 | services/teaching_output.py、adapters/agent/native.py | 不外泄原始 JSON；非法表情回退、坏回复失败、缓冲上限与已有 Usage 保留 |
 | 7A（已实现） | WS 教学桥接与共享 Session 守卫 | services/run_execution.py、services/session_run_guard.py、api/ | 多轮、绑定自动选择、跨连接/绑定冲突、提前校验、取消/断连清理 |
-| 7B（本批） | HTTP Native 桥接 | schemas/、services/teaching_chat.py、api/routes/teaching.py | 复用 WS 执行链与同一守卫、HTTP/WS 双向冲突、消息/Run、脱敏错误；阶段 A 工程链 |
-| 8 | 呈现持久化与成功终态前状态提交 | models/、repositories/、services/ | 每轮一份、课程快照、状态版本、取消不提交 |
+| 7B（已实现） | HTTP Native 桥接 | schemas/、services/teaching_chat.py、api/routes/teaching.py | 复用 WS 执行链与同一守卫、HTTP/WS 双向冲突、消息/Run、脱敏错误；阶段 A 工程链 |
+| 8（下一批） | 呈现存储与教学成功事务 | models/、migrations/、repositories/、services/ | 每个 run_id 一份呈现和一次轮次递增，记录课程版本，校验状态版本，覆盖提交失败和取消 |
 | 9 | Avatar 事件、查询与 JSON 预览 | schemas/run_stream.py、services/run_event.py、api/ | 字段、有效期限、持久补发、去重契约 |
 | 10 | 客户端事件兼容与后端流式整合 | web/src/shared/api/、server/app/ | 教学仅显示 reply、普通聊天不变；阶段 B |
 | 11 | 错误、取消、断连、用量专项回归 | tests/、必要 Service 小修复 | 完整终态、无重复计费/状态/动作、端口未启用无影响 |
-| 12 | Mac 文本教学演示及 Unity 交接 | server/scripts/、server/docs/、中英文文档 | 公开课程、多轮案例、结构化参数、明确待 Unity 验收项；阶段 C |
+| 12 | Mac 文本教学演示及 Unity 交接 | server/scripts/、server/docs/、中英文文档 | 多轮教学及表情适切性样例、JSON 控制、Usage/耗时与待 Unity 验收项；阶段 C |
 
 语音和独立情绪 Provider 不在上述批次中实现；后续有明确需求时再单独规划。
 批次 10 如有前后端变化，拆成可独立 Review 的子批次。
@@ -241,9 +245,9 @@ Run 呈现表仍待新增，用于保存表情建议、最终控制、降级原�
 Windows 使用 .venv/Scripts/python.exe；启动前迁移，每批跑后端完整 unittest。
 Mock/可控模型可验证管线，不证明英语教学内容或真实模型的准确性。
 
-后端案例包括：元音入门、正确回答、错误回答重试、请求提示/复习/暂停、切换课节、
-课程文件变更的版本处理、跨 client 拒绝、非法模型 JSON/表情、取消和事件补发。
-真实模型配置可用后，另外检查英语讲解、假名/罗马字、一次一问和反馈质量。
+后端案例包括元音入门、正确回答、错误回答重试、请求提示/复习/暂停、拒绝已绑定会话切课、
+课程文件变更的版本冲突、跨 client 拒绝、非法模型 JSON/表情、取消和事件补发。
+真实模型配置可用后，用固定对话检查英语讲解、假名/罗马字、一次一问、反馈质量，以及表情动作是否适合当前教学目的。
 
 没有 Unity 时不能验收 Unity 编译、场景绑定、UniVRM API、实际表情、动画去重与停止、
 骨骼坐标、插值、自然度及音画同步。语音/独立情绪模块当前只验收接口边界。
