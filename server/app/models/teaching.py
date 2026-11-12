@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, ForeignKey, Index, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -28,3 +28,16 @@ class TeachingSessionRecord(Base):
     state_version: Mapped[int] = mapped_column(default=1, server_default="1")  # 预留乐观并发版本，后续更新时递增
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
+
+
+class TeachingPresentationRecord(Base):
+    __tablename__ = "teaching_presentations"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64))
+    course_id: Mapped[str] = mapped_column(String(64))
+    lesson_id: Mapped[str] = mapped_column(String(64))
+    course_version: Mapped[str] = mapped_column(String(64))
+    schema_version: Mapped[int]
+    avatar: Mapped[dict[str, object]] = mapped_column(JSON)
+    fallback_reason: Mapped[str | None] = mapped_column(String(64))

@@ -10,7 +10,7 @@ from app.models import TeachingSessionRecord
 from app.repositories import (
     AgentRepository, SessionRepository, TeachingRepository, TeachingSessionNotFoundError,
 )
-from app.schemas.teaching import CourseSelection
+from app.schemas.teaching import CourseSelection, TeachingSessionRead
 from app.services.courses import CourseCatalog
 from logs import log
 
@@ -76,7 +76,13 @@ class TeachingService:
 
     # 教学请求准备
     async def prepare(self, request: RuntimeRequest) -> RuntimeRequest:
-        """Prepare only; the public Run pipeline waits for structured-output parsing."""
+        prepared, _ = await self.prepare_with_state(request)
+        return prepared
+
+    async def prepare_with_state(
+        self, request: RuntimeRequest,
+    ) -> tuple[RuntimeRequest, TeachingSessionRead]:
+        """Keep the version used in the prompt available to the final transaction."""
         state = await TeachingRepository(self._session).get(request.client_id, request.session_id)
         conversation = await SessionRepository(self._session).get(request.client_id, request.session_id)
         if state is None or conversation is None:
@@ -106,4 +112,4 @@ class TeachingService:
         return replace(
             request, mode="teaching", handoff_targets=(),
             system_prompt=f"{request.system_prompt}\n\n{context}",
-        )
+        ), TeachingSessionRead.model_validate(state)

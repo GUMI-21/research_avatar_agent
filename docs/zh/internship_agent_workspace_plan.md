@@ -75,7 +75,7 @@ REST 管资源，WebSocket 传递 AG-UI-compatible 运行事件与项目扩展�
 详细范围和验收只维护在 [Tool/MCP/Skill 计划](tool_mcp_skill_plan.md)：
 
 1. Review 本次收尾修复、启动说明及 [演示与交接说明](workspace_demo.md)，确认 Workspace 工程基线。
-2. 按 [Avatar 后端计划](avatar_integration_plan.md) 提交每轮呈现结果与进度，再完成事件补发、JSON 预览和 Mac 演示。
+2. 按 [Avatar 后端计划](avatar_integration_plan.md) 完成表情事件及补发、呈现查询、JSON 预览和 Mac 演示。
 3. Google 真实账号联调及云模型自主工具选择验收后置；具备配置后再补充，不标记为已验收。
 
 这是剩余验收方向，不是固定批次数或工期承诺。按约 100 行功能代码拆分实现，

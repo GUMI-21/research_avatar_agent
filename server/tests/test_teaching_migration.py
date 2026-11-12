@@ -33,6 +33,10 @@ class TeachingMigrationTest(unittest.TestCase):
                 command.check(config)
                 inspector = inspect(engine)
                 self.assertEqual(
+                    inspector.get_pk_constraint("teaching_presentations")["constrained_columns"],
+                    ["run_id"],
+                )
+                self.assertEqual(
                     inspector.get_pk_constraint("teaching_session_states")["constrained_columns"],
                     ["session_id"],
                 )
@@ -47,6 +51,10 @@ class TeachingMigrationTest(unittest.TestCase):
                     row = connection.execute(select(TeachingSessionRecord.__table__)).mappings().one()
                     self.assertEqual(row["completed_turns"], 0)
                     self.assertEqual(row["state_version"], 1)
+                command.downgrade(config, "20261020_21")
+                self.assertNotIn("teaching_presentations", inspect(engine).get_table_names())
+                with engine.connect() as connection:
+                    self.assertEqual(connection.execute(select(TeachingSessionRecord.session_id)).scalar_one(), "conversation")
                 command.downgrade(config, "20260919_20")
                 self.assertNotIn("teaching_session_states", inspect(engine).get_table_names())
                 with engine.connect() as connection:

@@ -5,19 +5,21 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.agent import NativeAgentRuntime
 from app.adapters.knowledge import HashEmbeddingAdapter
 from app.adapters.llm import LLMClient, LLMRequest, LLMResult
 from app.api.router import api_router
 from app.core.database import Base, Database
-from app.models import MessageRecord, RunEventRecord, RunRecord
-from app.repositories import AgentRepository, SessionRepository, TeachingRepository
+from app.models import MessageRecord, RunEventRecord, RunRecord, TeachingPresentationRecord
+from app.repositories import AgentRepository, RunEventRepository, SessionRepository, TeachingRepository
 from app.schemas.llm import LLMProvider
 from app.services.courses import CourseCatalog
 from app.services.run_execution import RunExecutionService
@@ -133,7 +135,84 @@ class TeachingWebSocketTest(unittest.TestCase):
         self.assertEqual([run.status for run in runs], ["completed", "completed"])
         self.assertEqual([message.role for message in messages], ["user", "assistant", "user", "assistant"])
         self.assertEqual(messages[1].content, "Which kana is i?")
+        self.assertEqual((state.completed_turns, state.state_version), (2, 3))
+
+    def test_cancel_during_terminal_staging_rolls_back_teaching_result(self) -> None:
+        staging = asyncio.Event()
+        append = RunEventRepository.append
+
+        async def pause_terminal(repository, client_id, run_id, event):
+            record = await append(repository, client_id, run_id, event)
+            if event.type.value == "run_finished":
+                staging.set()
+                await asyncio.Future()
+            return record
+
+        async def wait_for_staging():
+            await asyncio.wait_for(staging.wait(), timeout=3)
+
+        with patch.object(RunEventRepository, "append", pause_terminal):
+            with self.client.websocket_connect("/api/v1/ws?client_id=client-a") as socket:
+                self._send(socket)
+                started = socket.receive_json()
+                self.client.portal.call(wait_for_staging)
+                socket.send_json({"type": "cancel_run", "run_id": started["run_id"]})
+                self.assertEqual(self._finish(socket)[-1]["type"], "run_cancelled")
+                self.client.portal.call(self._idle)
+
+        runs, messages, state = self.client.portal.call(self._snapshot)
+        self.assertEqual([run.status for run in runs], ["cancelled"])
+        self.assertEqual([message.role for message in messages], ["user"])
         self.assertEqual((state.completed_turns, state.state_version), (0, 1))
+
+        async def count_persisted_success():
+            async with self.database.session() as session:
+                presentation_count = await session.scalar(select(func.count()).select_from(TeachingPresentationRecord))
+                terminals = list(await session.scalars(select(RunEventRecord.event_type).where(
+                    RunEventRecord.event_type.in_(("run_finished", "run_failed", "run_cancelled")),
+                )))
+                return presentation_count, terminals
+
+        self.assertEqual(self.client.portal.call(count_persisted_success), (0, ["run_cancelled"]))
+
+    def test_cancel_during_commit_preserves_success_and_replay(self) -> None:
+        async def cancel_during_commit():
+            committing, release = asyncio.Event(), asyncio.Event()
+            commit = AsyncSession.commit
+
+            async def pause_commit(session):
+                if await session.scalar(select(TeachingPresentationRecord.run_id)) is not None:
+                    committing.set()
+                    await release.wait()
+                await commit(session)
+
+            async def consume():
+                async with self.database.session() as session:
+                    service = RunExecutionService(
+                        session, self.app.state.runtime_registry,
+                        course_catalog=self.catalog, session_run_guard=self.guard,
+                    )
+                    return [event async for event in service.stream("client-a", self.session_id, "hi")]
+
+            with patch.object(AsyncSession, "commit", pause_commit):
+                task = asyncio.create_task(consume())
+                try:
+                    await asyncio.wait_for(committing.wait(), timeout=3)
+                    task.cancel()
+                    await asyncio.sleep(0)
+                finally:
+                    release.set()
+                return (await asyncio.wait_for(task, timeout=3))[-1].run_id
+
+        run_id = self.client.portal.call(cancel_during_commit)
+        with self.client.websocket_connect("/api/v1/ws?client_id=client-a") as socket:
+            socket.send_json({"type": "resume_run", "run_id": run_id, "after_sequence": 0})
+            self.assertEqual(self._finish(socket)[-1]["type"], "run_finished")
+            self.assertEqual(socket.receive_json()["type"], "replay_complete")
+        runs, messages, state = self.client.portal.call(self._snapshot)
+        self.assertEqual([run.status for run in runs], ["completed"])
+        self.assertEqual([message.role for message in messages], ["user", "assistant"])
+        self.assertEqual((state.completed_turns, state.state_version), (1, 2))
 
     def test_second_connection_and_binding_put_are_busy_then_cancel_releases_guard(self) -> None:
         self.llm.block = True

@@ -84,7 +84,7 @@ clients without distributed infrastructure.
 The [Tool/MCP/Skill plan](tool_mcp_skill_plan.md) owns detailed scope and acceptance:
 
 1. Review the closeout fixes, startup instructions and [demo/handoff guide](workspace_demo.md) to confirm the Workspace engineering baseline.
-2. Follow the [Avatar backend plan](avatar_integration_plan.md) to commit per-turn presentation and progress, then complete event replay, JSON preview and the Mac demo.
+2. Follow the [Avatar backend plan](avatar_integration_plan.md) for Avatar events and replay, presentation lookup, JSON preview and the Mac demo.
 3. Defer live Google-account validation and autonomous cloud-model tool-selection acceptance until configuration is available; neither is marked as accepted.
 
 These are remaining acceptance areas, not a fixed batch count or delivery deadline. Split

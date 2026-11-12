@@ -63,6 +63,7 @@ class RunService:
         error_message: str | None = None,
         duration_ms: int | None = None,
         time_to_first_token_ms: int | None = None,
+        commit: bool = True,
     ) -> RunRecord:
         run = await self._repository.get(client_id, run_id)
         if run is None:
@@ -81,7 +82,8 @@ class RunService:
         )
         if updated is None:
             raise RunNotFoundError(run_id)
-        await self._commit("status", updated)
+        if commit:
+            await self._commit("status", updated)
         return updated
 
     async def record_usage(

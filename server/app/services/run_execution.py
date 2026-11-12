@@ -7,6 +7,8 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from time import perf_counter
 
+from anyio import CancelScope
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
@@ -24,6 +26,7 @@ from app.repositories import (
     AgentRepository, MemoryRepository, MessageRepository, RuntimeThreadRepository,
     SessionRepository, TeachingRepository, TeachingSessionNotFoundError,
 )
+from app.schemas.teaching import TeachingChatResponse, TeachingSessionRead
 from app.services.message import MessageService
 from app.services.knowledge_context import (
     KnowledgeContextResult,
@@ -37,6 +40,8 @@ from app.services.skills import SkillCatalog, SkillDefinition
 from app.services.courses import CourseCatalog
 from app.services.session_run_guard import SessionRunGuard
 from app.services.teaching import TeachingBindingConflictError, TeachingService
+from app.services.teaching_output import TeachingOutputError
+from logs import log
 
 
 RUN_EVENT_STATUSES = {
@@ -229,9 +234,10 @@ class RunExecutionService:
         if agent is None:
             raise RunExecutionParentNotFoundError("Agent not found")
         teaching_request = None
+        teaching_state = None
         if teaching:
             assert self._course_catalog is not None
-            teaching_request = await TeachingService(self._session, self._course_catalog).prepare(
+            teaching_request, teaching_state = await TeachingService(self._session, self._course_catalog).prepare_with_state(
                 RuntimeRequest("", client_id, agent.id, session_id, message, system_prompt=agent.system_prompt)
             )
         # 装配最近的上下文，暂定12条
@@ -463,6 +469,7 @@ class RunExecutionService:
             entry_agent_id=entry_agent_id,
         )))
         terminal_received = False
+        teaching_finished = None
         assistant_parts: list[str] = []
         assistant_agent_id = agent.id
         time_to_first_token_ms: int | None = None
@@ -502,6 +509,9 @@ class RunExecutionService:
                         yield streamed
                 raise
 
+            if teaching_state is not None and event.type is RuntimeEventType.RUN_FINISHED:
+                teaching_finished = event
+                continue
             if (
                 event.type is RuntimeEventType.AGENT_STATUS
                 and event.payload.get("status") == "thread_started"
@@ -564,6 +574,29 @@ class RunExecutionService:
                 )
             if streamed is not None:
                 yield streamed
+        if teaching_finished is not None and not terminal_received:
+            assert teaching_state is not None
+            run_id = run.id
+            try:
+                finished = await self._finish_teaching(
+                    client_id, run_id, assistant_agent_id, teaching_state,
+                    teaching_finished, "".join(assistant_parts),
+                    _elapsed_ms(execution_started), time_to_first_token_ms,
+                )
+            except Exception as error:
+                await self._session.rollback()
+                failure = await self._process_terminal(
+                    client_id, run_id, RuntimeEvent(
+                        RuntimeEventType.RUN_FAILED, {"error_type": type(error).__name__},
+                    ),
+                    execution_started,
+                )
+                if failure is not None:
+                    yield failure
+                raise
+            if finished is not None:
+                yield finished
+            return
         # 没有正常结束
         if not terminal_received:
             error = RuntimeEndedWithoutTerminalEventError(run.id)
@@ -581,6 +614,40 @@ class RunExecutionService:
             if streamed is not None:
                 yield streamed
             raise error
+
+    async def _finish_teaching(
+        self, client_id: str, run_id: str, agent_id: str, state: TeachingSessionRead,
+        event: RuntimeEvent, reply: str, duration_ms: int, time_to_first_token_ms: int | None,
+    ) -> StreamedRunEvent | None:
+        presentation = event.payload.get("teaching")
+        if not isinstance(presentation, dict):
+            raise TeachingOutputError("missing_completed_turn")
+        try:
+            result = TeachingChatResponse.model_validate({
+                **presentation, "run_id": run_id, "session_id": state.session_id, "reply": reply,
+            })
+        except ValidationError:
+            raise TeachingOutputError("invalid_runtime_result") from None
+        if not await TeachingRepository(self._session).stage_turn(client_id, state, result):
+            raise TeachingBindingConflictError("Teaching state changed during the Run")
+        await MessageRepository(self._session).append(
+            client_id, state.session_id, agent_id, role="assistant", content=result.reply, run_id=run_id,
+        )
+        finished = await self._process(
+            client_id, run_id, event, duration_ms=duration_ms,
+            time_to_first_token_ms=time_to_first_token_ms, commit=False,
+        )
+        # SQLite 的提交一旦发出就可能成功。等待结果，避免断连将已成功的 Run 改成取消。
+        commit_task = asyncio.create_task(self._session.commit())
+        with CancelScope(shield=True):
+            while not commit_task.done():
+                try:
+                    await asyncio.shield(commit_task)
+                except asyncio.CancelledError:
+                    continue
+        commit_task.result()
+        log.info("teaching_turn_committed client_id={} run_id={}", client_id, run_id)
+        return finished
 
     async def _process_terminal(
         self,
@@ -604,6 +671,7 @@ class RunExecutionService:
         *,
         duration_ms: int | None = None,
         time_to_first_token_ms: int | None = None,
+        commit: bool = True,
     ) -> StreamedRunEvent | None:
         if event.type in TERMINAL_EVENTS:
             event = RuntimeEvent(
@@ -623,6 +691,7 @@ class RunExecutionService:
                 error_type=_optional_string(event.payload.get("error_type")),
                 duration_ms=duration_ms,
                 time_to_first_token_ms=time_to_first_token_ms,
+                commit=commit,
             )
         if event.type is RuntimeEventType.USAGE_UPDATED:
             run = await self._runs.record_usage(
@@ -652,7 +721,7 @@ class RunExecutionService:
                 },
             )
         policy = self._events.policy_for(event)
-        record = await self._events.process(client_id, run_id, event)
+        record = await self._events.process(client_id, run_id, event, commit=commit)
         if not policy.stream:
             return None
         return StreamedRunEvent(

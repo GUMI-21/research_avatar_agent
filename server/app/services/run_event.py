@@ -88,6 +88,8 @@ class RunEventService:
         client_id: str,
         run_id: str,
         event: RuntimeEvent,
+        *,
+        commit: bool = True,
     ) -> RunEventRecord | None:
         policy = self.policy_for(event)
         if not policy.persist:
@@ -103,6 +105,8 @@ class RunEventService:
             return None
         # 持久化event记入数据库
         record = await self._repository.append(client_id, run_id, event)
+        if not commit:
+            return record
         try:
             await self._session.commit()
         except Exception as error:

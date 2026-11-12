@@ -12,7 +12,8 @@ import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.agent import NativeAgentRuntime
 from app.adapters.knowledge import HashEmbeddingAdapter
@@ -20,7 +21,7 @@ from app.adapters.llm import LLMClient, LLMRequest, LLMResult, LLMStreamChunk, L
 from app.adapters.llm.errors import LLMConfigurationError, LLMProviderError, LLMTimeoutError
 from app.api.router import api_router
 from app.core.database import Base, Database
-from app.models import MessageRecord, RunRecord
+from app.models import MessageRecord, RunEventRecord, RunRecord, TeachingPresentationRecord, TeachingSessionRecord
 from app.repositories import AgentRepository, SessionRepository, TeachingRepository
 from app.schemas.avatar import AvatarControl
 from app.schemas.llm import LLMProvider
@@ -119,6 +120,16 @@ class TeachingChatHTTPTest(unittest.TestCase):
             state = await TeachingRepository(session).get("client-a", self.session_id)
             return runs, messages, state
 
+    async def _presentations(self):
+        async with self.database.session() as session:
+            return list(await session.scalars(select(TeachingPresentationRecord)))
+
+    async def _terminals(self):
+        async with self.database.session() as session:
+            return list(await session.scalars(select(RunEventRecord.event_type).where(
+                RunEventRecord.event_type.in_(("run_finished", "run_failed", "run_cancelled")),
+            ).order_by(RunEventRecord.created_at)))
+
     def test_success_and_multi_turn_return_plain_reply_and_persist_usage(self) -> None:
         response = self._post(" hi ")
         self.assertEqual(response.status_code, 200)
@@ -137,7 +148,17 @@ class TeachingChatHTTPTest(unittest.TestCase):
         self.assertEqual([run.status for run in runs], ["completed", "completed"])
         self.assertEqual((runs[0].input_tokens, runs[0].output_tokens), (12, 4))
         self.assertEqual([message.content for message in messages], ["hi", "Which kana is i?", "い", "Which kana is i?"])
-        self.assertEqual((state.completed_turns, state.state_version), (0, 1))
+        self.assertEqual((state.completed_turns, state.state_version), (2, 3))
+        self.assertIn("committed_turns: 1", self.llm.requests[1].instructions)
+        presentations = {item.run_id: item for item in self.client.portal.call(self._presentations)}
+        self.assertEqual(set(presentations), {run.id for run in runs})
+        presentation = presentations[result["run_id"]]
+        self.assertEqual(
+            (presentation.client_id, presentation.course_id, presentation.lesson_id, presentation.course_version),
+            ("client-a", "gojuon-en", "hiragana-vowels", state.course_version),
+        )
+        self.assertEqual((presentation.schema_version, presentation.avatar), (1, result["avatar"]))
+        self.assertEqual(self.client.portal.call(self._terminals), ["run_finished", "run_finished"])
         usage = self.client.get("/api/v1/usage/runs", headers=self.headers).json()["runs"]
         self.assertIn(result["run_id"], [item["id"] for item in usage])
 
@@ -149,6 +170,51 @@ class TeachingChatHTTPTest(unittest.TestCase):
         self.assertEqual(response.json()["avatar"], AvatarControl().model_dump(mode="json"))
         self.assertEqual(response.json()["fallback_reason"], "invalid_avatar")
         self.assertEqual(len(self.llm.requests), 1)
+        [presentation] = self.client.portal.call(self._presentations)
+        self.assertEqual((presentation.avatar, presentation.fallback_reason),
+                         (response.json()["avatar"], "invalid_avatar"))
+
+    def test_commit_failure_rolls_back_success_records_and_retains_usage(self) -> None:
+        commit = AsyncSession.commit
+
+        async def fail_teaching_commit(session):
+            if await session.scalar(select(TeachingPresentationRecord.run_id)) is not None:
+                raise RuntimeError("Injected commit failure")
+            await commit(session)
+
+        with patch.object(AsyncSession, "commit", fail_teaching_commit):
+            self.assertEqual(self._post().status_code, 500)
+        runs, messages, state = self.client.portal.call(self._snapshot)
+        self.assertEqual((runs[0].status, runs[0].input_tokens), ("failed", 12))
+        self.assertEqual([message.role for message in messages], ["user"])
+        self.assertEqual((state.completed_turns, state.state_version), (0, 1))
+        self.assertEqual(self.client.portal.call(self._presentations), [])
+        self.assertEqual(self.client.portal.call(self._terminals), ["run_failed"])
+        self.assertEqual(self._post().status_code, 200)
+
+    def test_stale_state_cannot_commit_a_presentation(self) -> None:
+        async def advance_version():
+            async with self.database.session() as session:
+                await session.execute(update(TeachingSessionRecord).where(
+                    TeachingSessionRecord.client_id == "client-a",
+                    TeachingSessionRecord.session_id == self.session_id,
+                ).values(state_version=2))
+                await session.commit()
+
+        self.llm.block = True
+        future = self.client.portal.start_task_soon(self._async_post)
+        try:
+            self.client.portal.call(self._started)
+            self.client.portal.call(advance_version)
+        finally:
+            self.client.portal.call(self.llm.release.set)
+        self.assertEqual(future.result(timeout=3).status_code, 409)
+        runs, messages, state = self.client.portal.call(self._snapshot)
+        self.assertEqual([run.status for run in runs], ["failed"])
+        self.assertEqual([message.role for message in messages], ["user"])
+        self.assertEqual((state.completed_turns, state.state_version), (0, 2))
+        self.assertEqual(self.client.portal.call(self._presentations), [])
+        self.assertEqual(self.client.portal.call(self._terminals), ["run_failed"])
 
     def test_unbound_missing_and_cross_client_sessions_fail_without_side_effects(self) -> None:
         for session_id, client_id in ((self.unbound_id, "client-a"), ("missing", "client-a"), (self.session_id, "client-b")):

@@ -29,8 +29,8 @@ courses separately during app creation. Teaching Session storage and its Reposit
 now exist, alongside course listing and initial binding REST. Internal request
 preparation, enforced permissions and joint-output parsing are wired into WebSocket
 Runs for bound Sessions. Unbound Sessions retain normal Workspace behavior.
-HTTP teaching chat now uses the same chain and guard; automatic progress updates remain deferred.
-The legacy Unity API remains unchanged.
+HTTP teaching chat uses the same chain and guard. Successful teaching Runs commit
+their replies, presentations and turn progress together. The legacy Unity API remains unchanged.
 
 Teaching will generate reply and expression suggestions in one model call,
 without a separate emotion-model request. The current Skills configuration does
@@ -62,8 +62,9 @@ The turn count does not measure mastery. Repository creation/lookup enforce clie
 scope and only flush; the caller owns commit/rollback. Creation logs are marked
 `db_mutation_staged`, not committed. Script bodies are not archived in this table.
 Service validates catalog selection and Native ownership, commits/rolls back, and
-logs successful binds as `db_mutation_committed`. Rebinding and optimistic progress
-updates remain future Service/execution work.
+logs successful binds as `db_mutation_committed`. Rebinding remains deferred.
+Successful Runs compare the state version used at generation time and increment
+`completed_turns` and `state_version` by one.
 
 ### Teaching resource APIs
 
@@ -78,7 +79,7 @@ All require the temporary `X-Client-ID` header (data scope, not authentication).
 Only the client's own Native Session can bind a real course/lesson. The server
 sets the script hash, counters and version; responses use UTC timestamps.
 Identical retries preserve progress/version/timestamps. Changing lesson or script
-hash returns 409 until Run guards and version migration are ready. Concurrent
+hash returns 409 pending lesson-switching and script migration rules. Concurrent
 insert conflicts return 409 and may be retried. Missing/cross-client resources
 and unavailable courses/lessons return 404; non-Native binding returns 409 and
 invalid inputs 422. Stored configuration remains readable after catalog removal,
@@ -113,7 +114,8 @@ invalid replies/versions and Markdown wrappers fail rather than produce a fabric
 
 Only validated reply becomes one `assistant_delta`. `run_finished.payload.teaching`
 contains schema version, validated avatar and fallback reason, not an executable
-Unity command. There is no presentation table/progress update yet.
+Unity command. Successful Runs also store the validated metadata in
+`teaching_presentations`, keyed by `run_id` with the course, lesson and script version.
 Failures discard buffered output; received Provider Usage
 is retained when available, without a retry/second model call. Error/fallback
 metadata excludes raw JSON/invalid controls. Ordinary Workspace streaming is unchanged.
@@ -124,16 +126,19 @@ After binding, use the existing `/api/v1/ws?client_id=...` send_message command
 with `session_id` and `content`. Teaching mode is selected server-side, not a client
 flag. Course/Native/hash checks happen before Run/Message creation; teaching excludes
 other Agents and Workspace Agent Skills while retaining recent messages/memory/RAG.
-Messages store plain reply; the completion event stores validated presentation metadata.
-Progress remains unchanged and the old `/unity/chat` API is untouched.
+On success, one transaction commits the plain assistant reply, presentation,
+turn progress, completed Run status and terminal event before the terminal frame
+is sent. The assistant delta remains ephemeral. User Messages and received Usage
+remain available if the success transaction fails.
 
 An app-scoped `SessionRunGuard` claims `(client_id, session_id)` for all WS Runs and
 binding PUTs. Busy requests are rejected, not queued: cross-connection `session_busy`,
 same-connection `run_in_progress`, binding PUT 409. Bound Sessions without catalog/guard
 fail closed (`teaching_conflict`); unavailable resources return `not_found`.
 Binding PUT returns 503 when the shared guard is missing.
-Failure/cancel/early close release ownership after iterator cleanup; disconnect cleanup
-is shielded and interrupted transactions are rolled back before cancellation is recorded.
+Failure/cancel/early close release ownership after iterator cleanup. Cancellation
+before commit rolls back staged changes. If cancellation occurs during commit,
+the database outcome determines the terminal state.
 This is a single-process/event-loop guard: use one Server worker, not a distributed lock
 or execution-recovery mechanism. Local cancellation does not guarantee upstream billing stops.
 HTTP `/avatar/chat` reuses this service/guard; the teaching endpoint never falls back to Workspace.
@@ -151,7 +156,7 @@ be nonblank and at most 36/10,000 characters. Response fields are `schema_versio
 `session_id`, `run_id`, `reply`, `avatar`, `fallback_reason`. The server drains the
 existing Run stream and returns only its completed, validated result; it does not
 duplicate LLM calls or Message/Run writes. Usage remains in `/api/v1/usage/runs`,
-matched by `run_id`. Course progress still does not advance.
+matched by `run_id`.
 
 Missing/unbound/cross-client resources return 404; busy/Native/version conflicts 409;
 invalid input 422; unavailable dependencies/runtime 503; model configuration errors

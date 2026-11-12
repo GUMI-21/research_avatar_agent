@@ -22,7 +22,8 @@ Playwright transport checks and scripted-model tool-loop validation. Live Google
 accounts and autonomous cloud-model tool selection remain deferred. Avatar
 teaching reuses the existing backend for course discovery, Native Session binding
 and HTTP/WebSocket execution. The backend validates the reply and expression
-from one model call. Per-turn presentation and progress persistence come next.
+from one model call and commits each successful turn with its presentation and
+progress. Avatar events, presentation lookup and JSON preview come next.
 See the [demo/handoff guide](docs/en/workspace_demo.md) for
 the reproducible presentation scope and remaining validation boundaries.
 
