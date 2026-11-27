@@ -51,6 +51,15 @@ class TeachingRepository:
         )
         return (await self._session.execute(statement)).scalar_one_or_none()
 
+    async def get_presentation(
+        self, client_id: str, run_id: str,
+    ) -> TeachingPresentationRecord | None:
+        statement = select(TeachingPresentationRecord).where(
+            TeachingPresentationRecord.client_id == client_id,
+            TeachingPresentationRecord.run_id == run_id,
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def stage_turn(
         self, client_id: str, state: TeachingSessionRead, result: TeachingChatResponse,
     ) -> bool:

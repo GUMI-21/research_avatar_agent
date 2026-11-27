@@ -26,12 +26,13 @@ Implemented baseline:
 - Teaching WebSocket execution: bound Sessions reuse preparation, Native/LangGraph, Message/Run/events; an app-scoped SessionRunGuard rejects concurrent scoped Runs and binding PUTs during execution.
 - POST /avatar/chat: a non-streaming HTTP bridge to the same teaching Run, returning plain reply, validated avatar, fallback reason and run_id; it shares WS/binding ownership and forbids unbound fallback to Workspace.
 - Teaching success transaction: atomically commit the reply, presentation record, turn progress, successful Run status and terminal event. Publish success after commit.
+- `avatar_control` event, presentation query and JSON preview: persist `avatar_control` (with deterministic `command_id`, `issued_at`/`expires_at` and `expired_action_policy=drop`) in the same teaching success transaction ahead of `run_finished`, preserving original timestamps on replay; add `GET /avatar/runs/{run_id}/presentation` and side-effect-free `POST /avatar/preview`.
 
 Courses can be queried/selected through the API but are not automatically Agent Skills
 and are now injected for bound Session Runs. RunExecutionService/WebSocket select teaching
 from the binding; unbound WS Sessions retain the Workspace path, while HTTP teaching requires binding.
-**Batch 9 is next.** Add Avatar action events, presentation lookup and JSON
-preview. Live-model teaching quality and Unity playback still need acceptance.
+**Batch 10 is next.** Align client event compatibility and backend stream integration.
+Live-model teaching quality and Unity playback still need acceptance.
 
 ## 1. Experience and scope
 
@@ -88,7 +89,7 @@ Teaching prompts and sequence are project-authored.
 
 ## 3. Architecture
 
-This is the target flow. A later batch adds the `avatar_control` event.
+This is the implemented backend teaching flow; client event compatibility and Unity playback remain for later batches and live acceptance.
 
     Avatar API → CourseCatalog / TeachingService → existing RunExecutionService
       → course snapshot, recent dialogue, existing memory/RAG → Native / LangGraph
@@ -141,8 +142,9 @@ invalid replies/versions, Markdown fences or explanatory wrappers; do not salvag
 
 Success emits one assistant_delta containing only the validated reply. run_finished.payload.teaching
 contains output version, validated avatar and fallback_reason, not duplicate reply or invalid raw
-parameters. This metadata is not an executable avatar_control command. Presentation tables,
-command IDs, expiration and Unity playback remain planned. The execution service
+parameters. Executable avatar controls are emitted by the execution service as durable
+`avatar_control` events (with deterministic `command_id` and expiration) in the success transaction;
+Unity playback and client deduplication still need live acceptance. The execution service
 updates turn progress in the success transaction.
 Provider/validation failure discards buffered text without a success terminal; cancellation
 propagates. If provider information was received before failure, emit existing usage status
@@ -225,8 +227,8 @@ by client_id plus IDs.
 - Implemented GET/PUT /api/v1/avatar/sessions/{session_id}/teaching: read or initially bind a course/lesson; an empty PUT object selects default vowels, with the version set by the server.
 - Implemented POST /api/v1/avatar/chat: text teaching for a bound Native Session; reply, run_id and validated presentation.
 - Implemented reuse of /api/v1/ws?client_id=... to resolve teaching behavior from Session configuration.
-- Planned POST /api/v1/avatar/preview: validate/map suggestions without model calls or Session mutation.
-- Planned GET /api/v1/avatar/runs/{run_id}/presentation: persisted output.
+- Implemented POST /api/v1/avatar/preview: validate/map suggestions into a preview control payload (falling back to neutral on invalid avatar) without model calls or Session mutation.
+- Implemented GET /api/v1/avatar/runs/{run_id}/presentation: client-scoped lookup of persisted presentation output and matching command_id.
 
 Retain X-Client-ID/WS scope, not authentication; the course list is shared public administrator metadata.
 Missing configurations/resources, cross-client access and unavailable courses/lessons return 404;
@@ -258,7 +260,7 @@ Courses are read-only to conversations.
 - **Parsing/fallback:** validate usable reply first. Invalid avatar alone preserves reply with a logged neutral fallback. Broken JSON/missing or blank reply/generation failures fail rather than fabricate teaching. Native parsing is wired to teaching HTTP and WS.
 - **Terminal order (batch 8)**. Commit the teaching reply, presentation, turn progress, successful Run status and unique run_finished event in one transaction. Publish the terminal event after the commit succeeds.
 - **Cancellation/concurrency**. Teaching HTTP/WS share an active-Run guard. Cancellation before commit or a failed commit rolls back the teaching result for that turn. If cancellation occurs during commit, the database outcome determines the terminal state. A reconnect can replay a committed success event. Check the state version when updating progress.
-- **Replay:** planned avatar_control has command_id and expiration. Restore state without repeating expired one-shot actions; Unity behavior still needs live acceptance.
+- **Replay (batch 9):** implemented durable `avatar_control` events with deterministic `command_id` (`avatar:{run_id}`), `issued_at`, `expires_at` and `expired_action_policy=drop`. Replay preserves original timestamps to restore state without repeating expired one-shot actions; Unity behavior still needs live acceptance.
 - **Data/permissions:** lessons, answers and suggestions cannot expand permissions. No hidden chain of thought, secrets or full sensitive content in ordinary logs.
 - **Traceability:** course/lesson/hash, output version, model, Usage status, latency and fallback. Report engineering, live teaching and Unity acceptance separately.
 
@@ -279,8 +281,8 @@ Each backend batch runs appropriate tests/full unittest and pauses for review.
 | 7A (implemented) | WS teaching bridge/shared Session guard | services/run_execution.py, services/session_run_guard.py, api/ | Multi-turn, binding selection, cross-connection/binding conflicts, preflight, cancel/disconnect cleanup |
 | 7B (implemented) | HTTP Native bridge | schemas/, services/teaching_chat.py, api/routes/teaching.py | Same WS execution/guard, bidirectional HTTP/WS conflicts, Message/Run, sanitized errors; stage A engineering |
 | 8 (implemented) | Presentation storage and teaching success transaction | models/, migrations/, repositories/, services/ | One presentation and one turn increment per run_id, recorded course version, checked state version, commit failure and cancellation coverage |
-| 9 (next) | Avatar events/query/preview | schemas/run_stream.py, services/run_event.py, api/ | Fields, expiration, durable replay, deduplication contract |
-| 10 | Client event compatibility/stream integration | web/src/shared/api/, server/app/ | Reply-only teaching, ordinary chat unchanged; B |
+| 9 (implemented) | Avatar events/query/preview | schemas/avatar.py, schemas/run_stream.py, services/run_event.py, services/run_execution.py, api/ | Fields, expiration, durable replay, deduplication contract and side-effect-free preview |
+| 10 (next) | Client event compatibility/stream integration | web/src/shared/api/, server/app/ | Reply-only teaching, ordinary chat unchanged; B |
 | 11 | Failure/cancel/disconnect/Usage regression | tests/, necessary Service fixes | Terminal correctness, no duplicate cost/state/actions, unused ports harmless |
 | 12 | Mac text demo/Unity handoff | server/scripts/, server/docs/, bilingual docs | Multi-turn teaching and expression-appropriateness cases, JSON controls, Usage/latency and pending Unity checks; C |
 

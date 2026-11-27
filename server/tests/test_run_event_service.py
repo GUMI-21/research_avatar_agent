@@ -46,6 +46,14 @@ class RunEventServiceTest(unittest.IsolatedAsyncioTestCase):
                     run.id,
                     RuntimeEvent(type=RuntimeEventType.RUN_STARTED),
                 )
+                avatar_control = await service.process(
+                    "client-a",
+                    run.id,
+                    RuntimeEvent(
+                        type=RuntimeEventType.AVATAR_CONTROL,
+                        payload={"command_id": f"avatar:{run.id}"},
+                    ),
+                )
                 delta = await service.process(
                     "client-a",
                     run.id,
@@ -59,16 +67,20 @@ class RunEventServiceTest(unittest.IsolatedAsyncioTestCase):
                     run.id,
                     RuntimeEvent(type=RuntimeEventType.PROVIDER_RETRY),
                 )
-                self.assertEqual(service_log.info.call_count, 2)
+                self.assertEqual(service_log.info.call_count, 3)
 
             records = await RunEventRepository(database_session).list_events(
                 "client-a", run.id
             )
 
         self.assertEqual(saved.sequence, 1)
+        self.assertEqual(avatar_control.sequence, 2)
         self.assertIsNone(delta)
         self.assertIsNone(retry)
-        self.assertEqual([record.event_type for record in records], ["run_started"])
+        self.assertEqual(
+            [record.event_type for record in records],
+            ["run_started", "avatar_control"],
+        )
 
     async def test_unknown_event_is_rejected(self) -> None:
         event = RuntimeEvent(type="unknown")  # type: ignore[arg-type]

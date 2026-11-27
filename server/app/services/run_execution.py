@@ -26,6 +26,7 @@ from app.repositories import (
     AgentRepository, MemoryRepository, MessageRepository, RuntimeThreadRepository,
     SessionRepository, TeachingRepository, TeachingSessionNotFoundError,
 )
+from app.schemas.avatar import avatar_command_id, build_avatar_control_payload
 from app.schemas.teaching import TeachingChatResponse, TeachingSessionRead
 from app.services.message import MessageService
 from app.services.knowledge_context import (
@@ -191,18 +192,20 @@ class RunExecutionService:
             # 后登记的图迭代器先关闭，模型/图任务停止后才释放 Session 守卫。
             run_id = None
             terminal = False
+            committed_terminal = [False]
             try:
                 async with AsyncExitStack() as cleanup:
                     events = await cleanup.enter_async_context(aclosing(self._execute(
                         client_id, session_id, message, target_agent_id=target_agent_id,
                         teaching=teaching, cleanup=cleanup,
+                        committed_terminal=committed_terminal,
                     )))
                     async for item in events:
                         run_id = item.run_id
-                        terminal = item.event.type in TERMINAL_EVENTS or terminal
+                        terminal = item.event.type in TERMINAL_EVENTS or committed_terminal[0] or terminal
                         yield item
             except asyncio.CancelledError:
-                if run_id is not None and not terminal:
+                if run_id is not None and not terminal and not committed_terminal[0]:
                     # 取消也可能打断数据库 flush，先复位事务才能补写取消状态。
                     await self._session.rollback()
                     cancelled = await self._process(client_id, run_id, RuntimeEvent(type=RuntimeEventType.RUN_CANCELLED))
@@ -210,14 +213,15 @@ class RunExecutionService:
                         yield cancelled
                 raise
             except GeneratorExit:
-                # 发送失败等消费者提前关闭的情况，不再 yield，但补记取消终态。
-                if run_id is not None and not terminal:
+                # 发送失败等消费者提前关闭的情况，不再 yield，但补记取消终态（若成功事务已提交则不再覆盖）。
+                if run_id is not None and not terminal and not committed_terminal[0]:
                     _ = await self._process(client_id, run_id, RuntimeEvent(type=RuntimeEventType.RUN_CANCELLED))
                 raise
 
     async def _execute(
         self, client_id: str, session_id: str, message: str, *,
         target_agent_id: str | None, teaching: bool, cleanup: AsyncExitStack,
+        committed_terminal: list[bool],
     ) -> AsyncGenerator[StreamedRunEvent, None]:
         # 对话框
         conversation = await SessionRepository(self._session).get(
@@ -578,7 +582,7 @@ class RunExecutionService:
             assert teaching_state is not None
             run_id = run.id
             try:
-                finished = await self._finish_teaching(
+                finished_events = await self._finish_teaching(
                     client_id, run_id, assistant_agent_id, teaching_state,
                     teaching_finished, "".join(assistant_parts),
                     _elapsed_ms(execution_started), time_to_first_token_ms,
@@ -594,8 +598,10 @@ class RunExecutionService:
                 if failure is not None:
                     yield failure
                 raise
-            if finished is not None:
-                yield finished
+            # 事务已提交成功；即使外层在发送 avatar_control 后断连，也不能再覆盖为取消。
+            committed_terminal[0] = True
+            for item in finished_events:
+                yield item
             return
         # 没有正常结束
         if not terminal_received:
@@ -618,7 +624,7 @@ class RunExecutionService:
     async def _finish_teaching(
         self, client_id: str, run_id: str, agent_id: str, state: TeachingSessionRead,
         event: RuntimeEvent, reply: str, duration_ms: int, time_to_first_token_ms: int | None,
-    ) -> StreamedRunEvent | None:
+    ) -> tuple[StreamedRunEvent, ...]:
         presentation = event.payload.get("teaching")
         if not isinstance(presentation, dict):
             raise TeachingOutputError("missing_completed_turn")
@@ -632,6 +638,20 @@ class RunExecutionService:
             raise TeachingBindingConflictError("Teaching state changed during the Run")
         await MessageRepository(self._session).append(
             client_id, state.session_id, agent_id, role="assistant", content=result.reply, run_id=run_id,
+        )
+        control_payload = build_avatar_control_payload(
+            command_id=avatar_command_id(run_id),
+            avatar=result.avatar,
+            fallback_reason=result.fallback_reason,
+        )
+        avatar_control = await self._process(
+            client_id,
+            run_id,
+            RuntimeEvent(
+                type=RuntimeEventType.AVATAR_CONTROL,
+                payload=control_payload.model_dump(mode="json"),
+            ),
+            commit=False,
         )
         finished = await self._process(
             client_id, run_id, event, duration_ms=duration_ms,
@@ -647,7 +667,7 @@ class RunExecutionService:
                     continue
         commit_task.result()
         log.info("teaching_turn_committed client_id={} run_id={}", client_id, run_id)
-        return finished
+        return tuple(item for item in (avatar_control, finished) if item is not None)
 
     async def _process_terminal(
         self,

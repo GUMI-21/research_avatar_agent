@@ -23,10 +23,11 @@ Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研�
 - 教学 WebSocket 执行链：已绑定 Session 自动复用教学准备、Native/LangGraph、消息/Run/事件；应用级 SessionRunGuard 拒绝同作用域的并发 Run 和运行中绑定 PUT。
 - POST /avatar/chat：非流式 HTTP 桥接同一教学 Run 链，返回纯回复、校验后表情、降级原因和 run_id；与 WS/绑定 PUT 共用守卫，未绑定会话不允许降级到普通聊天。
 - 教学成功事务：原子提交回复、呈现记录、轮次进度、Run 成功状态和终态事件。提交成功后才对外发送成功终态。
+- `avatar_control` 事件、呈现查询与 JSON 预览：教学成功事务在同一提交中写入 `avatar_control`（含确定性 `command_id`、`issued_at`/`expires_at` 与 `expired_action_policy=drop`）并紧邻 `run_finished` 前发出，重放保留原时间戳；新增 `GET /avatar/runs/{run_id}/presentation` 与无副作用 `POST /avatar/preview`。
 
 课程已可通过 API 查询和选择，但不自动注册为普通 Agent Skill。
 RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；未绑定 Session 继续普通 Workspace 路径。
-**下一批是批次 9。** 增加表情动作事件、呈现查询和 JSON 预览。真实模型教学质量与 Unity 播放仍待验收。
+**下一批是批次 10。** 推进客户端事件兼容与后端流式整合。真实模型教学质量与 Unity 播放仍待验收。
 
 ## 一、课程体验与首版范围
 
@@ -74,7 +75,7 @@ lesson_ids、适用场景及空 recommended_tools。正文用对应课节 ID 标
 
 ## 三、架构与职责
 
-以下为目标链路。`avatar_control` 事件由后续批次实现。
+以下为当前后端教学链路；前端事件兼容与 Unity 播放待后续批次及实机验收。
 
     Avatar API → CourseCatalog / TeachingService → 已有 RunExecutionService
       → 课程快照、近期对话、现有记忆/RAG → Native / LangGraph
@@ -116,8 +117,8 @@ TeachingTurn 是一个完整 JSON 对象。Native 内部教学模式缓冲最多
 JSON 损坏、重复键、非标准 NaN/Infinity、额外顶层字段、非法回复或版本均失败，不提取“看似可用”的片段；不修补 Markdown 围栏或混合说明文字。
 
 解析成功只产生一段 assistant_delta，内容为校验后的 reply；run_finished.payload.teaching 携带输出版本、
-校验后的 avatar 与 fallback_reason，不包含回复副本或非法原始参数。该元数据不是可执行的 avatar_control 动作命令；
-command_id、有效期及 Unity 播放仍待后续批次。轮次进度由执行服务在成功事务中更新。
+校验后的 avatar 与 fallback_reason，不包含回复副本或非法原始参数。可执行控制事件由执行服务在成功事务中以
+`avatar_control` 持久发布（含确定性 `command_id` 与有效期）；Unity 播放与去重仍待实机验收。轮次进度由执行服务在成功事务中更新。
 模型失败或校验失败时不转发缓冲内容，不发布成功终态；取消继续向上层传播。
 若失败前已收到 Provider 信息，仍发出现有用量状态（有统计则 reported，否则 unavailable），不重试或增加第二次模型调用。
 错误/降级只记录安全原因或错误类型，不记录原始 JSON 或 Pydantic 输入详情。
@@ -183,8 +184,8 @@ HTTP 返回整轮结果，不传输实时进度；客户端关闭 HTTP 连接不
 - 已实现 GET/PUT /api/v1/avatar/sessions/{session_id}/teaching：读取或首次绑定 course_id/lesson_id；PUT 空对象使用默认元音课节，课程版本由服务端决定。
 - 已实现 POST /api/v1/avatar/chat：针对已绑定的 Native Session 执行文本教学，返回 reply、run_id 与校验后的呈现结果。
 - 已实现复用 /api/v1/ws?client_id=...：依据 Session 配置进入教学链，避免重复流式服务。
-- 计划 POST /api/v1/avatar/preview：只验证和映射表情建议，无模型调用或会话修改。
-- 计划 GET /api/v1/avatar/runs/{run_id}/presentation：查询已保存的呈现结果。
+- 已实现 POST /api/v1/avatar/preview：只验证和映射表情建议并返回预览控制载荷（非法建议回退中性），无模型调用或会话修改。
+- 已实现 GET /api/v1/avatar/runs/{run_id}/presentation：按 client_id 与 run_id 查询已保存的呈现结果及对应 command_id。
 
 REST 沿用 X-Client-ID，WebSocket 沿用现有作用域，仍不是正式认证；课程列表是共享的管理员公开元数据。
 无配置、资源不存在、跨客户端访问或课程/课节不可用返回 404；非 Native 绑定返回 409；非法输入返回 422。
@@ -209,8 +210,8 @@ Repository 只 flush，Service 提交/回滚并记录提交成功日志；主键
   整体 JSON 损坏、reply 缺失/空白或生成失败则失败，不伪造教学回答。Native 解析已接入教学 HTTP 与 WebSocket。
 - **终态（批次 8）**：教学回复、呈现结果、轮次进度、Run 成功状态和唯一的 run_finished 事件在同一事务提交。提交成功后才对外发布终态。
 - **取消与并发**：同教学 Session 的 HTTP/WS 共用活跃 Run 守卫。提交前取消或提交失败会回滚本轮教学结果。取消发生在提交期间时，以数据库提交结果为准。断连后可重放已提交的成功事件。进度更新须校验状态版本。
-- **补发与动作**：计划增加 avatar_control 扩展事件、command_id 和有效期限。
-  事件重放恢复状态展示，不应再次播放过期的一次性动作；Unity 端实现仍需实机验证。
+- **补发与动作（批次 9）**：已实现 `avatar_control` 持久扩展事件，携带确定性 `command_id`（`avatar:{run_id}`）、`issued_at`、`expires_at` 与 `expired_action_policy=drop`。
+  事件重放保留原始时间戳以恢复状态展示，不应再次播放过期的一次性动作；Unity 端实现仍需实机验证。
 - **数据与权限**：课件、用户回答和模型建议不能扩大权限；不记录隐藏思维链、密钥或完整敏感内容到普通日志。
 - **可追溯**：记录课程/课节/脚本与输出版本、模型、Usage 状态、耗时及降级来源。
   工程测试、真实模型教学效果和 Unity 呈现验收分别报告。
@@ -231,8 +232,8 @@ Repository 只 flush，Service 提交/回滚并记录提交成功日志；主键
 | 7A（已实现） | WS 教学桥接与共享 Session 守卫 | services/run_execution.py、services/session_run_guard.py、api/ | 多轮、绑定自动选择、跨连接/绑定冲突、提前校验、取消/断连清理 |
 | 7B（已实现） | HTTP Native 桥接 | schemas/、services/teaching_chat.py、api/routes/teaching.py | 复用 WS 执行链与同一守卫、HTTP/WS 双向冲突、消息/Run、脱敏错误；阶段 A 工程链 |
 | 8（已实现） | 呈现存储与教学成功事务 | models/、migrations/、repositories/、services/ | 每个 run_id 一份呈现和一次轮次递增，记录课程版本，校验状态版本，覆盖提交失败和取消 |
-| 9（下一批） | Avatar 事件、查询与 JSON 预览 | schemas/run_stream.py、services/run_event.py、api/ | 字段、有效期限、持久补发、去重契约 |
-| 10 | 客户端事件兼容与后端流式整合 | web/src/shared/api/、server/app/ | 教学仅显示 reply、普通聊天不变；阶段 B |
+| 9（已实现） | Avatar 事件、查询与 JSON 预览 | schemas/avatar.py、schemas/run_stream.py、services/run_event.py、services/run_execution.py、api/ | 字段、有效期限、持久补发、去重契约与无副作用预览 |
+| 10（下一批） | 客户端事件兼容与后端流式整合 | web/src/shared/api/、server/app/ | 教学仅显示 reply、普通聊天不变；阶段 B |
 | 11 | 错误、取消、断连、用量专项回归 | tests/、必要 Service 小修复 | 完整终态、无重复计费/状态/动作、端口未启用无影响 |
 | 12 | Mac 文本教学演示及 Unity 交接 | server/scripts/、server/docs/、中英文文档 | 多轮教学及表情适切性样例、JSON 控制、Usage/耗时与待 Unity 验收项；阶段 C |
 

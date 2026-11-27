@@ -161,6 +161,28 @@ class TeachingChatHTTPTest(unittest.TestCase):
         self.assertEqual(self.client.portal.call(self._terminals), ["run_finished", "run_finished"])
         usage = self.client.get("/api/v1/usage/runs", headers=self.headers).json()["runs"]
         self.assertIn(result["run_id"], [item["id"] for item in usage])
+        fetched = self.client.get(f"/api/v1/avatar/runs/{result['run_id']}/presentation", headers=self.headers)
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.json(), {
+            "run_id": result["run_id"],
+            "command_id": f"avatar:{result['run_id']}",
+            "course_id": "gojuon-en",
+            "lesson_id": "hiragana-vowels",
+            "course_version": state.course_version,
+            "schema_version": 1,
+            "avatar": result["avatar"],
+            "fallback_reason": None,
+        })
+        self.assertNotIn("client_id", fetched.json())
+        self.assertEqual(
+            self.client.get(f"/api/v1/avatar/runs/{result['run_id']}/presentation",
+                            headers={"X-Client-ID": "client-b"}).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/avatar/runs/missing/presentation", headers=self.headers).status_code,
+            404,
+        )
 
     def test_invalid_avatar_falls_back_without_a_second_request(self) -> None:
         self.llm.output = '{"reply":"Try again.","avatar":{"action":"execute_script"}}'
@@ -190,6 +212,16 @@ class TeachingChatHTTPTest(unittest.TestCase):
         self.assertEqual((state.completed_turns, state.state_version), (0, 1))
         self.assertEqual(self.client.portal.call(self._presentations), [])
         self.assertEqual(self.client.portal.call(self._terminals), ["run_failed"])
+        self.assertEqual(
+            self.client.get(f"/api/v1/avatar/runs/{runs[0].id}/presentation", headers=self.headers).status_code,
+            404,
+        )
+        async def avatar_event_count():
+            async with self.database.session() as session:
+                return len(list(await session.scalars(select(RunEventRecord.id).where(
+                    RunEventRecord.event_type == "avatar_control",
+                ))))
+        self.assertEqual(self.client.portal.call(avatar_event_count), 0)
         self.assertEqual(self._post().status_code, 200)
 
     def test_stale_state_cannot_commit_a_presentation(self) -> None:

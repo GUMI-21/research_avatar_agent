@@ -3,9 +3,9 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
-from app.schemas.avatar import AvatarControl
+from app.schemas.avatar import AvatarControl, avatar_command_id
 
 _COURSE_ID = r"^[a-z][a-z0-9_-]{0,63}$"
 
@@ -75,3 +75,20 @@ class TeachingChatResponse(TeachingTurn):
     session_id: str
     run_id: str
     fallback_reason: Literal["invalid_avatar"] | None = Field(...)
+
+
+class TeachingPresentationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    run_id: str
+    course_id: str
+    lesson_id: str
+    course_version: str
+    schema_version: Literal[1]
+    avatar: AvatarControl
+    fallback_reason: Literal["invalid_avatar"] | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def command_id(self) -> str:
+        return avatar_command_id(self.run_id)

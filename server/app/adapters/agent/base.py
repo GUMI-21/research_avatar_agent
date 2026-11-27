@@ -66,6 +66,7 @@ class RuntimeEventType(StrEnum):
     USAGE_UPDATED = "usage_updated"
     ASSISTANT_DELTA = "assistant_delta"
     APPROVAL_REQUIRED = "approval_required"
+    AVATAR_CONTROL = "avatar_control"
     PROVIDER_RETRY = "provider_retry"
 
 

@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 from pydantic import ValidationError
 
@@ -10,6 +10,16 @@ from app.schemas.avatar import AvatarControl
 from app.schemas.teaching import TeachingTurn
 
 MAX_TEACHING_OUTPUT_CHARS = 65_536
+
+
+def validate_avatar_control(
+    raw_avatar: object,
+) -> tuple[AvatarControl, Literal["invalid_avatar"] | None]:
+    """Validate avatar controls or fall back to neutral/idle without echoing raw input."""
+    try:
+        return AvatarControl.model_validate(raw_avatar), None
+    except ValidationError:
+        return AvatarControl(), "invalid_avatar"
 
 
 class TeachingOutputError(ValueError):
@@ -62,8 +72,5 @@ class TeachingTurnParser:
             _ = turn.reply.encode("utf-8")
         except (ValidationError, UnicodeError):
             raise TeachingOutputError("invalid_turn") from None
-        try:
-            avatar = AvatarControl.model_validate(payload.get("avatar", {}))
-        except ValidationError:
-            return ParsedTeachingTurn(turn, "invalid_avatar")
-        return ParsedTeachingTurn(turn.model_copy(update={"avatar": avatar}))
+        avatar, fallback_reason = validate_avatar_control(payload.get("avatar", {}))
+        return ParsedTeachingTurn(turn.model_copy(update={"avatar": avatar}), fallback_reason)

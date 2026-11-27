@@ -40,6 +40,7 @@ PUBLIC_DURABLE_TYPES = {
     RuntimeEventType.HANDOFF_REQUESTED,
     RuntimeEventType.USAGE_UPDATED,
     RuntimeEventType.APPROVAL_REQUIRED,
+    RuntimeEventType.AVATAR_CONTROL,
 }
 # 赋值所有需要持久化的event
 EVENT_POLICIES = {

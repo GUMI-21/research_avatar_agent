@@ -1,6 +1,7 @@
 """Course resources and HTTP teaching over the shared Agent execution service."""
 
 from typing import Annotated, cast
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -8,9 +9,12 @@ from app.api.dependencies import ClientID, DBSession
 from app.api.errors import llm_http_exception
 from app.adapters.llm.errors import LLMConfigurationError, LLMError
 from app.repositories import TeachingRepository, TeachingSessionNotFoundError
+from app.schemas.avatar import (
+    AvatarControlPayload, AvatarPreviewRequest, build_avatar_control_payload,
+)
 from app.schemas.teaching import (
     CourseListResponse, CourseRead, CourseSelection, TeachingSessionRead,
-    TeachingChatRequest, TeachingChatResponse,
+    TeachingChatRequest, TeachingChatResponse, TeachingPresentationRead,
 )
 from app.services.courses import CourseCatalog, CourseSelectionNotFoundError
 from app.services.teaching import TeachingBindingConflictError, TeachingService
@@ -18,7 +22,7 @@ from app.services.session_run_guard import SessionRunBusyError
 from app.services.run_execution import RunExecutionParentNotFoundError, RunExecutionService
 from app.services.runtime_registry import RuntimeNotFoundError
 from app.services.teaching_chat import TeachingChatService
-from app.services.teaching_output import TeachingOutputError
+from app.services.teaching_output import TeachingOutputError, validate_avatar_control
 from logs import log
 
 router = APIRouter(prefix="/avatar")
@@ -99,3 +103,26 @@ async def bind_teaching(
     except (TeachingBindingConflictError, SessionRunBusyError) as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return TeachingSessionRead.model_validate(record)
+
+
+@router.get("/runs/{run_id}/presentation", response_model=TeachingPresentationRead)
+async def get_presentation(
+    run_id: str, client_id: ClientID, database_session: DBSession,
+) -> TeachingPresentationRead:
+    record = await TeachingRepository(database_session).get_presentation(client_id, run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Teaching presentation not found")
+    return TeachingPresentationRead.model_validate(record)
+
+
+@router.post("/preview", response_model=AvatarControlPayload)
+async def preview_avatar(
+    request: AvatarPreviewRequest, _client_id: ClientID,
+) -> AvatarControlPayload:
+    # 纯校验与映射，不调用模型、不落库，也不占用会话 Run 守卫。
+    avatar, fallback_reason = validate_avatar_control(request.avatar)
+    return build_avatar_control_payload(
+        command_id=f"preview:{uuid4()}",
+        avatar=avatar,
+        fallback_reason=fallback_reason,
+    )

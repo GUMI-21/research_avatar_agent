@@ -2,6 +2,7 @@
 
 import unittest
 from dataclasses import replace
+from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
@@ -13,8 +14,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.router import api_router
 from app.core.database import Base, Database
-from app.models import MessageRecord, RunRecord
+from app.models import MessageRecord, RunRecord, TeachingPresentationRecord
 from app.repositories import AgentRepository, SessionRepository, TeachingRepository
+from app.schemas.avatar import AvatarControl, AvatarControlPayload, DEFAULT_AVATAR_CONTROL_TTL_MS
 from app.schemas.teaching import CourseSelection
 from app.services.courses import CourseCatalog
 from app.services.teaching import TeachingBindingConflictError, TeachingService
@@ -79,6 +81,8 @@ class TeachingRoutesTest(unittest.IsolatedAsyncioTestCase):
                 for method, path, kwargs in (
                     ("GET", "/api/v1/avatar/courses", {}),
                     ("GET", self.path, {}), ("PUT", self.path, {"json": {}}),
+                    ("GET", "/api/v1/avatar/runs/run-1/presentation", {}),
+                    ("POST", "/api/v1/avatar/preview", {"json": {}}),
                 ):
                     with self.subTest(headers=headers, method=method, path=path):
                         response = await anonymous.request(method, path, headers=headers, **kwargs)
@@ -185,3 +189,63 @@ class TeachingRoutesTest(unittest.IsolatedAsyncioTestCase):
                     await TeachingService(session, self.catalog).bind("client-a", self.session_id, CourseSelection())
             self.assertNotIn("private", str(caught.exception))
             self.assertIsNone(await TeachingRepository(session).get("client-a", self.session_id))
+
+    async def test_preview_validates_maps_and_falls_back_without_side_effects(self) -> None:
+        # 预览不依赖目录、守卫或模型，也不创建会话/Run/呈现记录。
+        self.app.state.course_catalog = None
+        self.app.state.session_run_guard = None
+
+        default_resp = await self.client.post("/api/v1/avatar/preview", json={})
+        self.assertEqual(default_resp.status_code, 200)
+        default_body = AvatarControlPayload.model_validate(default_resp.json())
+        self.assertTrue(default_body.command_id.startswith("preview:"))
+        self.assertEqual(default_body.avatar, AvatarControl())
+        self.assertIsNone(default_body.fallback_reason)
+        self.assertEqual(default_body.expired_action_policy, "drop")
+        self.assertEqual(
+            default_body.expires_at - default_body.issued_at,
+            timedelta(milliseconds=DEFAULT_AVATAR_CONTROL_TTL_MS),
+        )
+
+        custom_resp = await self.client.post("/api/v1/avatar/preview", json={
+            "schema_version": 1,
+            "avatar": {"expression": "happy", "action": "nod", "intensity": 0.4, "duration_ms": 25_000},
+        })
+        self.assertEqual(custom_resp.status_code, 200)
+        custom_body = custom_resp.json()
+        self.assertEqual(custom_body["avatar"], {
+            "expression": "happy", "action": "nod", "intensity": 0.4, "duration_ms": 25_000,
+        })
+        self.assertIsNone(custom_body["fallback_reason"])
+        self.assertTrue(custom_body["issued_at"].endswith("Z"))
+        self.assertTrue(custom_body["expires_at"].endswith("Z"))
+        self.assertEqual(
+            datetime.fromisoformat(custom_body["expires_at"]) - datetime.fromisoformat(custom_body["issued_at"]),
+            timedelta(milliseconds=25_000),
+        )
+        self.assertNotEqual(custom_body["command_id"], default_body.command_id)
+
+        for bad_avatar in (
+            None, [], "happy", {"action": "execute_script"},
+            {"intensity": 1.5}, {"duration_ms": -1}, {"duration_ms": True},
+            {"expression": "happy", "script": "private-payload"},
+        ):
+            with self.subTest(bad_avatar=bad_avatar):
+                fallback = await self.client.post("/api/v1/avatar/preview", json={"avatar": bad_avatar})
+                self.assertEqual(fallback.status_code, 200)
+                body = fallback.json()
+                self.assertEqual(body["avatar"], AvatarControl().model_dump(mode="json"))
+                self.assertEqual(body["fallback_reason"], "invalid_avatar")
+                self.assertNotIn("private-payload", fallback.text)
+
+        for invalid_request in (
+            {"schema_version": 2}, {"schema_version": True}, {"schema_version": 1.0}, {"schema_version": "1"},
+            {"session_id": self.session_id}, {"client_id": "client-b"}, {"command_id": "forged"}, {"thoughts": "x"},
+        ):
+            with self.subTest(invalid_request=invalid_request):
+                rejected = await self.client.post("/api/v1/avatar/preview", json=invalid_request)
+                self.assertEqual(rejected.status_code, 422)
+
+        async with self.database.session() as session:
+            for model in (RunRecord, MessageRecord, TeachingPresentationRecord):
+                self.assertEqual(await session.scalar(select(func.count()).select_from(model)), 0)

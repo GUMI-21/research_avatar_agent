@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 from app.adapters.agent import RuntimeEventType
+from app.schemas.avatar import AvatarControlPayload
 
 
 class SendMessageCommand(BaseModel):
@@ -63,7 +64,7 @@ WorkspaceCommand = Annotated[
 ]
 WORKSPACE_COMMAND_ADAPTER = TypeAdapter(WorkspaceCommand)
 
-# 服务端发送给 WebSocket 客户端的统一消息外壳
+# 服务端发送给 WebSocket 客户端的统一消息外壳；avatar_control 帧 payload 遵循 AvatarControlPayload
 class RunEventFrame(BaseModel):
     type: RuntimeEventType
     run_id: str
@@ -88,3 +89,19 @@ class ReplayCompleteFrame(BaseModel):
 class PongFrame(BaseModel):
     type: Literal["pong"] = "pong"
     request_id: str
+
+
+__all__ = [
+    "AvatarControlPayload",
+    "CancelRunCommand",
+    "PingCommand",
+    "PongFrame",
+    "ReplayCompleteFrame",
+    "ResumeRunCommand",
+    "RunEventFrame",
+    "SendMessageCommand",
+    "ToolApprovalCommand",
+    "WORKSPACE_COMMAND_ADAPTER",
+    "WebSocketErrorFrame",
+    "WorkspaceCommand",
+]

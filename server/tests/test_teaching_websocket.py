@@ -4,6 +4,7 @@ import asyncio
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -121,9 +122,31 @@ class TeachingWebSocketTest(unittest.TestCase):
             self._send(socket)
             first = self._finish(socket)
             self.assertEqual(first[-1]["type"], "run_finished")
+            self.assertEqual(first[-2]["type"], "avatar_control")
+            self.assertEqual(first[-2]["sequence"] + 1, first[-1]["sequence"])
+            control = first[-2]["payload"]
+            run_id = first[-1]["run_id"]
+            self.assertEqual(control["schema_version"], 1)
+            self.assertEqual(control["command_id"], f"avatar:{run_id}")
+            self.assertEqual(control["avatar"]["expression"], "happy")
+            self.assertIsNone(control["fallback_reason"])
+            self.assertEqual(control["expired_action_policy"], "drop")
+            self.assertEqual(
+                datetime.fromisoformat(control["expires_at"]) - datetime.fromisoformat(control["issued_at"]),
+                timedelta(milliseconds=15_000),
+            )
             self.assertEqual([frame["payload"]["text"] for frame in first if frame["type"] == "assistant_delta"], ["Which kana is i?"])
             self.assertEqual(first[-1]["payload"]["teaching"]["avatar"]["expression"], "happy")
             self.client.portal.call(self._idle)
+            # 持久补发必须保留原始 command_id 与时间戳，不刷新 expires_at。
+            socket.send_json({"type": "resume_run", "run_id": run_id, "after_sequence": 0})
+            replayed = self._finish(socket)
+            self.assertEqual(socket.receive_json()["type"], "replay_complete")
+            replayed_controls = [frame for frame in replayed if frame["type"] == "avatar_control"]
+            self.assertEqual(len(replayed_controls), 1)
+            self.assertEqual(replayed_controls[0]["payload"], control)
+            self.assertEqual(replayed[-2]["type"], "avatar_control")
+            self.assertEqual(replayed[-1]["type"], "run_finished")
             self._send(socket, content="い")
             self.assertEqual(self._finish(socket)[-1]["type"], "run_finished")
             self.client.portal.call(self._idle)
@@ -168,12 +191,15 @@ class TeachingWebSocketTest(unittest.TestCase):
         async def count_persisted_success():
             async with self.database.session() as session:
                 presentation_count = await session.scalar(select(func.count()).select_from(TeachingPresentationRecord))
+                avatar_events = await session.scalar(select(func.count()).select_from(RunEventRecord).where(
+                    RunEventRecord.event_type == "avatar_control",
+                ))
                 terminals = list(await session.scalars(select(RunEventRecord.event_type).where(
                     RunEventRecord.event_type.in_(("run_finished", "run_failed", "run_cancelled")),
                 )))
-                return presentation_count, terminals
+                return presentation_count, avatar_events, terminals
 
-        self.assertEqual(self.client.portal.call(count_persisted_success), (0, ["run_cancelled"]))
+        self.assertEqual(self.client.portal.call(count_persisted_success), (0, 0, ["run_cancelled"]))
 
     def test_cancel_during_commit_preserves_success_and_replay(self) -> None:
         async def cancel_during_commit():
@@ -207,12 +233,42 @@ class TeachingWebSocketTest(unittest.TestCase):
         run_id = self.client.portal.call(cancel_during_commit)
         with self.client.websocket_connect("/api/v1/ws?client_id=client-a") as socket:
             socket.send_json({"type": "resume_run", "run_id": run_id, "after_sequence": 0})
-            self.assertEqual(self._finish(socket)[-1]["type"], "run_finished")
+            replayed = self._finish(socket)
+            self.assertEqual(replayed[-2]["type"], "avatar_control")
+            self.assertEqual(replayed[-1]["type"], "run_finished")
             self.assertEqual(socket.receive_json()["type"], "replay_complete")
         runs, messages, state = self.client.portal.call(self._snapshot)
         self.assertEqual([run.status for run in runs], ["completed"])
         self.assertEqual([message.role for message in messages], ["user", "assistant"])
         self.assertEqual((state.completed_turns, state.state_version), (1, 2))
+
+    def test_closing_stream_after_avatar_control_keeps_committed_success(self) -> None:
+        async def close_after_avatar_control() -> str:
+            async with self.database.session() as session:
+                stream = RunExecutionService(
+                    session, self.app.state.runtime_registry,
+                    course_catalog=self.catalog, session_run_guard=self.guard,
+                ).stream("client-a", self.session_id, "hi")
+                run_id = ""
+                async for item in stream:
+                    run_id = item.run_id
+                    if item.event.type.value == "avatar_control":
+                        await stream.aclose()
+                        break
+                self.assertEqual(self.guard._active, set())
+                return run_id
+
+        run_id = self.client.portal.call(close_after_avatar_control)
+        runs, messages, state = self.client.portal.call(self._snapshot)
+        self.assertEqual([run.status for run in runs], ["completed"])
+        self.assertEqual([message.role for message in messages], ["user", "assistant"])
+        self.assertEqual((state.completed_turns, state.state_version), (1, 2))
+        with self.client.websocket_connect("/api/v1/ws?client_id=client-a") as socket:
+            socket.send_json({"type": "resume_run", "run_id": run_id, "after_sequence": 0})
+            replayed = self._finish(socket)
+            self.assertEqual(replayed[-2]["type"], "avatar_control")
+            self.assertEqual(replayed[-1]["type"], "run_finished")
+            self.assertEqual(socket.receive_json()["type"], "replay_complete")
 
     def test_second_connection_and_binding_put_are_busy_then_cancel_releases_guard(self) -> None:
         self.llm.block = True
