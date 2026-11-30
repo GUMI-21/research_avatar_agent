@@ -18,9 +18,13 @@ approvals, cancellation, reconnection, tool auditing and cross-platform checks.
 Mail/calendar tools and Skills are implemented. Live Google-account validation
 is deferred, and autonomous cloud-model tool selection still requires a real key.
 Use the Python Agent ecosystem with clear backend boundaries; Go experience is
-a complementary strength. Avatar supports course discovery, Native Session binding,
-same-call reply and expression validation, and shared HTTP/WebSocket teaching execution.
-The legacy Unity endpoint still uses its existing ChatService.
+a complementary strength. Avatar supports course discovery, Native Session binding, same-call reply and
+expression validation, shared HTTP/WebSocket teaching execution, durable
+`avatar_control` events, presentation lookup and JSON preview. The legacy Unity
+endpoint still uses its existing ChatService. Teaching control frontend capabilities
+(including planned course script authoring/management, run monitoring and event
+auditing) are integrated directly into Personal Agent Workspace (`web/`) rather
+than a separate web app; 3D rendering remains in the Unity client.
 
 ## Implemented baseline
 
@@ -84,7 +88,7 @@ clients without distributed infrastructure.
 The [Tool/MCP/Skill plan](tool_mcp_skill_plan.md) owns detailed scope and acceptance:
 
 1. Review the closeout fixes, startup instructions and [demo/handoff guide](workspace_demo.md) to confirm the Workspace engineering baseline.
-2. Follow the [Avatar backend plan](avatar_integration_plan.md) for Avatar events and replay, presentation lookup, JSON preview and the Mac demo.
+2. Follow the [Avatar backend plan](avatar_integration_plan.md) for Workspace client event compatibility/monitoring, failure regression and the Mac demo; later layer teaching script authoring and control UI into the same Workspace frontend (planned, not yet implemented).
 3. Defer live Google-account validation and autonomous cloud-model tool-selection acceptance until configuration is available; neither is marked as accepted.
 
 These are remaining acceptance areas, not a fixed batch count or delivery deadline. Split

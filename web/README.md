@@ -62,8 +62,13 @@ with its database. Environment keys remain outside the database.
 
 The UI includes conversation streaming, handoff, memory and knowledge management,
 tool approvals, Google connection status, Agent Skill settings, MCP status and
-Run/Usage inspection. See the [workspace roadmap](../docs/zh/internship_agent_workspace_plan.md)
-for integration validation still to be completed.
+Run/Usage inspection. Teaching control capabilities (such as run/event monitoring
+and future course script authoring/management) are planned to live inside this
+same Workspace frontend rather than a separate web app, while 3D rendering stays
+in the Unity client (teaching script authoring UI is not yet implemented). See the
+[workspace roadmap](../docs/zh/internship_agent_workspace_plan.md) and
+[Avatar backend plan](../docs/zh/avatar_integration_plan.md) for current scope
+and remaining work.
 
 A Codex CLI Agent instead selects a project below the Server's configured
 `codex.workspace_root`. Its browser conversation resumes one Server-side Codex

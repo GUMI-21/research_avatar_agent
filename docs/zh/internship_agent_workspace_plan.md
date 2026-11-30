@@ -14,7 +14,8 @@
 当前收尾范围为现有 Workspace 工程基线：运行、审批、取消、重连、工具审计及跨平台验证。
 邮件、日程工具与 Skill 已接入；Google 真实账号联调按当前安排后置，云模型自主选择工具也仍待真实 Key 验证。
 以 Python Agent 生态和清晰的服务端边界展示工程能力，Go 后端经验作为补充。
-Avatar 已接通课程发现、Native 会话绑定、同轮回复与表情校验，以及共享执行链的 HTTP 和 WebSocket 教学。旧 Unity 接口仍使用原有 ChatService。
+Avatar 已接通课程发现、Native 会话绑定、同轮回复与表情校验、共享执行链的 HTTP/WebSocket 教学，以及 `avatar_control` 持久事件、呈现查询和 JSON 预览。旧 Unity 接口仍使用原有 ChatService。
+教学控制前端（含后续规划的课程脚本编写/管理、教学运行监控与事件审计）直接复合在当前 Personal Agent Workspace（`web/`）中，不另建独立前端；3D 呈现留给 Unity 客户端。
 
 ## 已实现基线
 
@@ -75,7 +76,7 @@ REST 管资源，WebSocket 传递 AG-UI-compatible 运行事件与项目扩展�
 详细范围和验收只维护在 [Tool/MCP/Skill 计划](tool_mcp_skill_plan.md)：
 
 1. Review 本次收尾修复、启动说明及 [演示与交接说明](workspace_demo.md)，确认 Workspace 工程基线。
-2. 按 [Avatar 后端计划](avatar_integration_plan.md) 完成表情事件及补发、呈现查询、JSON 预览和 Mac 演示。
+2. 按 [Avatar 后端计划](avatar_integration_plan.md) 完成 Workspace 前端事件兼容与运行监控、异常回归及 Mac 演示；后续在同一 Workspace 前端内逐步复合教学脚本编写与控制界面（计划中，尚未实现）。
 3. Google 真实账号联调及云模型自主工具选择验收后置；具备配置后再补充，不标记为已验收。
 
 这是剩余验收方向，不是固定批次数或工期承诺。按约 100 行功能代码拆分实现，

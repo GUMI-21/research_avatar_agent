@@ -58,8 +58,14 @@ and for comparisons with rules and independent emotion analysis.
 | B: expression controls | Same-call expression parsing, mapping, durable events and JSON preview | Bounds, neutral fallback, cancellation, expiration/deduplication |
 | C: closeout | Failure regression, Mac demo, Unity handoff | Repeatable text teaching, Usage/latency, contracts and limitations |
 
-Unity C#, scenes, speech services, separate emotion models, a lesson-editor UI and
-participant studies are out of scope. Preserve legacy Unity and Workspace;
+Teaching control frontend capabilities (such as course script authoring/management,
+run monitoring and expression-event auditing) live inside the existing Personal Agent
+Workspace web app (`web/`) rather than a separate frontend; 3D rendering and live
+animation playback remain the responsibility of the future Unity client.
+The current stage adds event compatibility and run-audit visibility in `web/`;
+course script authoring/editing UI is planned as a later Workspace capability (not yet implemented).
+Unity C#, scenes, speech services, separate emotion models and participant studies
+are out of scope for this stage. Preserve legacy Unity and Workspace;
 live Google-account validation remains deferred.
 
 ## 2. Local course directory
@@ -98,6 +104,7 @@ This is the implemented backend teaching flow; client event compatibility and Un
       → commit result/progress → avatar_control → publish successful Run event
 
 - CourseCatalog owns scripts, lessons and versions, not conversation execution.
+- Personal Agent Workspace (`web/`) serves as the unified frontend for both ordinary workspace workflows and integrated teaching control/monitoring (currently targeting stream-event compatibility and audit monitoring first; script authoring/management UI is planned later under server directory and schema constraints).
 - TeachingService owns binding/lesson/progress; Repository queries and Service transactions remain separate.
 - Reuse runtime=native, not a duplicate teaching Runtime.
 - TeachingTurnParser validates output and falls back for invalid expressions; current semantics use AvatarControl bounds, and future presentation policy does not assess student psychology.

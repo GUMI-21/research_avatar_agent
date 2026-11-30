@@ -20,10 +20,14 @@ RAG, restricted demo mode, and run/usage inspection.
 Workspace closeout covers the local engineering baseline, with real isolated
 Playwright transport checks and scripted-model tool-loop validation. Live Google
 accounts and autonomous cloud-model tool selection remain deferred. Avatar
-teaching reuses the existing backend for course discovery, Native Session binding
-and HTTP/WebSocket execution. The backend validates the reply and expression
-from one model call and commits each successful turn with its presentation and
-progress. Avatar events, presentation lookup and JSON preview come next.
+teaching reuses the existing backend for course discovery, Native Session
+binding, HTTP/WebSocket execution, durable `avatar_control` events, presentation
+lookup and JSON preview. The backend validates the reply and expression from one
+model call and commits each successful turn atomically with its presentation,
+control event and progress. Workspace client event compatibility/monitoring and
+regression/demo closeout come next; future teaching control UI (script authoring
+and run monitoring) is planned to live inside the same Personal Agent Workspace
+frontend (`web/`).
 See the [demo/handoff guide](docs/en/workspace_demo.md) for
 the reproducible presentation scope and remaining validation boundaries.
 
@@ -32,7 +36,7 @@ the reproducible presentation scope and remaining validation boundaries.
 | Path | Responsibility |
 | --- | --- |
 | `server/` | FastAPI routes, services, repositories, LangGraph, runtime adapters and tools |
-| `web/` | React/TypeScript workspace, conversations, settings and Run/Usage views |
+| `web/` | Unified React/TypeScript Personal Agent Workspace frontend: conversations, settings, Run/Usage views, and integrated teaching monitoring/control (script authoring UI planned) |
 | `courses/` | Local Markdown Skill teaching scripts; English-led Japanese kana is the initial course |
 | `avatar-unity/` | Unity/VRM client; further development deferred |
 | `shared/` | Reserved for shared contracts and generated types |

@@ -47,7 +47,9 @@ RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；�
 | B：表情控制链 | 解析同轮模型表情、映射参数、持久事件与 JSON 预览 | 范围校验、中性回退、取消、去重与过期动作规则 |
 | C：收口与交接 | 完整异常回归、Mac 演示、后续 Unity 接口说明 | 可重复文本教学、Usage/耗时、协议样例与边界 |
 
-Unity C#、场景、语音服务、独立情绪模型、课程编辑 Web 页面和用户研究均不属于本阶段。
+教学控制前端（如课程脚本编写/管理、教学运行监控与表情事件审计）复合在现有 Personal Agent Workspace（`web/`）中，不另建独立 Web 前端；3D 渲染与实际动画播放由后续 Unity 客户端承担。
+当前阶段在 `web/` 中先完成事件兼容与运行监控展示；课程脚本编写/编辑 UI 规划为 Workspace 内的后续前端能力（尚未实现）。
+Unity C#、场景、语音服务、独立情绪模型和用户研究均不属于本阶段。
 保留旧 Unity API 和普通 Workspace；Google 真实账号联调继续后置。
 
 ## 二、本地课程目录
@@ -84,6 +86,7 @@ lesson_ids、适用场景及空 recommended_tools。正文用对应课节 ID 标
       → 提交结果与教学状态 → avatar_control → 发布 Run 成功终态
 
 - CourseCatalog 负责脚本/课节发现和版本，不承担对话执行。
+- Personal Agent Workspace（`web/`）作为统一前端，承载普通工作台以及复合其中的教学控制与运行监控（当前先接入流式事件兼容与审计监控；脚本编写与管理界面作为后续计划，落地时仍须遵循服务端目录边界与格式校验）。
 - TeachingService 管课程绑定、当前课节及进度；Repository 管查询，Service 管事务。
 - Native/LLM Adapter 负责生成回复；教学继续使用 runtime=native，不新增重复的教学 Runtime。
 - TeachingTurnParser 校验结构化输出并回退无效表情；当前沿用 AvatarControl 的语义范围，后续呈现策略不预测学生心理状态。
