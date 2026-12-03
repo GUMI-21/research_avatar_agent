@@ -1,70 +1,77 @@
-# Research Plan
+# Research Plan: Affective Expression for an LLM Teaching Avatar
 
-The backend now targets English-led Japanese gojuon text teaching from local
-courses/ Skill scripts. One teaching-model call suggests reply/expressions for
-validation and future Unity presentation; see the [backend plan](avatar_integration_plan.md).
-Speech and independent emotion models have interfaces only; live Unity and
-participant studies are not implemented. See the [Workspace roadmap](internship_agent_workspace_plan.md)
-for the retained engineering baseline.
+## Active focus and implementation boundary
 
-## Core Question
+Master's research is primary: develop and integrate the backend and Unity/VRM client in parallel on Windows for English-led Japanese kana teaching, studying coordination between teaching context and Avatar expressions/actions.
+Workspace (`web/`) serves as the unified frontend for teaching monitoring, research configuration, debugging and evaluation. Everyday features follow actual user needs as a secondary job-portfolio track.
+See the [Avatar plan](avatar_integration_plan.md) and [Workspace roadmap](internship_agent_workspace_plan.md).
 
-Can an emotion-model-driven 3D pedagogical avatar improve learner engagement,
-perceived naturalness, social presence, and learning experience compared with a
-non-emotional avatar and real teaching baselines?
+- Implemented: local course discovery, Native Session binding, pinned script versions, teaching context, joint reply/expression parsing, shared HTTP/WS Runs and Session guards, atomic turn-success commits with `teaching_presentations` and progress increments, durable `avatar_control` events (with `command_id` and expiry), presentation lookup and side-effect-free `/avatar/preview`.
+- Not implemented: Workspace teaching-event compatibility and research debugging/configuration UI, Unity teaching integration and VRM expression/action playback, independent text emotion module and affective teaching policy comparisons, fixed-material evaluation and experiment exports.
+- Unity already has VRM loading, a classroom, model settings and chat UI, still calling legacy `/unity/chat`; synchronized Windows live integration is now active.
+- ASR, TTS and independent EmotionAnalyzer have protocol interfaces. Live-model teaching quality, Unity presentation and participant studies remain to be validated.
 
-## Proposed Research Focus
+## Proposed focused research question
 
-The research examines whether the tutor's expression fits the current teaching
-objective, such as giving a hint after repeated mistakes or acknowledging a
-correct answer. Three systems from the presentation inform the proposed design.
+**With teaching content and Avatar appearance controlled, do context-conditioned affective expressions improve appropriateness, naturalness and social presence over neutral and rule-based expressions?**
 
-- **Affective cues (EmoBERTa)**. A candidate analyzer can use the current answer and role-labeled dialogue history to estimate cues. The teaching policy uses the lesson objective and observable answers to decide whether to act on those cues.
-- **Teaching and expression planning (EmpaAva)**. Once the text baseline is stable, evaluate whether to record the teaching strategy (such as correction or a hint), affective intent (such as gentle encouragement) and expression suggestion in a structured plan. Evaluate speech style in the speech phase.
-- **Motion playback (Digital Einstein)**. The model suggests semantic gestures such as a nod. The backend validates them and Unity/VRM manages states, timing, blending and motion limits. Later Unity checks cover waiting, thinking and feedback. Check listening and audio synchronization once speech is available.
+Use kana teaching as a repeatable task before expanding language coverage, speech, visual emotion recognition or high-fidelity face generation.
+Learning gain is a subsequent question; expression preference or naturalness alone does not establish learning effectiveness.
+This question and design are proposals to refine through literature analysis and supervisor discussion.
 
-## Candidate Emotion Models
+## Affect-module responsibilities and literature references
 
-- PAD/VAD model: useful for continuous expression and motion control
-- OCC model: useful for teaching-context appraisal, such as encouragement after
-  mistakes or praise after progress
-- Emotion recognition in conversation (such as EmoBERTa): estimates cues from
-  speaker-aware context. Its suitability for tutoring dialogue needs evaluation.
-- LLM-assisted estimation: useful for extracting structured affective state from
-  dialogue context
+    Course state and observable answer events → teacher expression policy → semantic controls → Unity mapping and smoothing
 
-Version one validates the teaching model's expression/action suggestions without
-a separate emotion-model call. Retain EmotionState and a replaceable analyzer
-interface; model selection/evaluation are future research. Presentation intensity
-is neither the third PAD/VAD dimension nor a measurement of student emotion.
+| Layer | Near-term approach | Research extension |
+| --- | --- | --- |
+| Teaching events | Observable correct/incorrect/repeated-error/hint/pause events; classification needs implementation and evaluation | Evaluate classification error separately; an incorrect answer does not establish frustration |
+| Emotion cues | No separate emotion model call in the initial baseline | Inspired by **EmoBERTa**, estimate conversational emotion cues using speaker-tagged dialogue context, decoupled from the teaching policy |
+| Expression policy | Existing joint LLM suggestions as a baseline, plus neutral and reproducible rules | Inspired by **EmpaAva** response planning and OCC appraisal, record structured teaching strategy, affective intent and expression choices |
+| Representation | Existing `expression`/`action`/`intensity`/`duration_ms` | VAD/PAD describe continuous states; FACS/AUs and ARKit describe face controls and need explicit VRM mapping |
+| Presentation | Inspired by **Digital Einstein** separation: LLM suggests high-level semantic actions while Unity handles bounded strength, fade-in/out, neutral reset and safety limits | Keyframes, gaze, idle/thinking/feedback states and additional gestures when required by the research |
 
-## Baseline Conditions
+Selecting a teacher's expression is distinct from measuring the learner's actual emotion.
+Text input currently cannot measure psychological state; `intensity` is not VAD/PAD dominance.
+Retain lightweight Unity/VRM rendering and one baseline model call initially, without high-cost 3DGS rendering or default extra affect charges.
 
-- Text-only LLM tutor
-- 3D avatar tutor without emotional expression
-- Avatar tutor with same-call LLM expression suggestions (current backend baseline)
-- Rule-based emotional avatar tutor
-- Avatar tutor with an independent emotion analyzer providing cues and a teaching policy selecting expressions
-- Real teacher instruction as a reference condition
+## Near-term deliverables
 
-For the three expression strategies, first hold the lesson, dialogue and tutor
-reply fixed. Compare whether expressions fit the teaching situation and measure
-added latency. Assess motion naturalness in Unity when available and design a
-separate study for learning outcomes.
+| Order | Backend | Unity | Workspace (`web/`) | Acceptance evidence |
+| --- | --- | --- | --- | --- |
+| 1: stable turn result (backend done) | Presentation records and committed-turn/state-version updates in one atomic transaction | Compare old/new DTOs and prepare teaching Session integration | Distinguish teaching Sessions from ordinary chat | Commit once on success, no completed progress on failure/cancellation |
+| 2: observable end-to-end flow (backend done; Unity/Web active) | Presentation lookup, model-free preview, command IDs/expiry and `avatar_control` contract | Integrate course lookup/binding and `/avatar/chat`, show text and parameters, then consume WS events | Support `avatar_control` events, course selection and expression/fallback/latency inspection | Trace text/course version/presentation to one Run; replay must not repeat expired actions |
+| 3: presentation baselines | Traceable neutral/rule/LLM/adaptive (independent emotion + policy) configuration | VRM mapping, smoothing, nodding and cancellation/destruction cleanup | Condition setup, failure markers and minimal sanitized export | Compare fixed input/content; safely fall back for unsupported channels |
+| 4: pilot | Pin model/course/policy versions and stage/end-to-end timings | Record reusable stimuli and verify in Editor | Comparison examples, ratings and export workflow | Report engineering correctness, perceived expression and learning outcomes separately |
 
-## Evaluation Metrics
+Split each item into complete batches of roughly 100 functional lines and pause after testing for review. This table does not authorize implementing everything at once.
+The [Server README](../../server/README.md) owns startup, migration and validation commands.
 
-- Learning gain through pre-test and post-test
-- Self-reported understanding
-- Engagement and motivation
-- Social presence
-- Trust and perceived friendliness
-- Fit between expression or gesture and the teaching objective
-- Naturalness of facial expressions and motion
-- End-to-end latency and module-level latency
+## Proposed evaluation
 
-## Portfolio Goal
+1. Start offline: fix teacher replies and Avatar appearance; compare neutral, rule-based, joint-LLM and adaptive (independent emotion model + teaching policy) presentation.
+   Include correct answers, first/repeated mistakes, hints and pauses; equalize duration or record differences and randomize stimuli.
+2. Follow with an interactive pilot using matched lessons and a consistent script. Counterbalance conditions and record prior kana knowledge, English ability, model version and latency.
+   Text-only can later address embodiment; defer a real-teacher reference to avoid too many changing factors initially.
+3. Prioritize appropriateness, naturalness and social presence. Add pre/post-tests, retention and engagement for subsequent teaching evaluation.
+   Also report fallback/invalid-output rates, missing/repeated actions and stage/end-to-end latency. LLM ratings do not replace human experience measures.
+4. Agree on consent, data minimization, scales, primary hypotheses and sample-size rationale with the supervisor before formal participant work.
+   A pilot diagnoses problems; non-significance in a small sample does not establish no effect.
 
-The implementation should also serve as an AI agent portfolio project. The
-system should show tool calling, memory, workflow orchestration, tracing, and
-integration with a realtime 3D client.
+A possible contribution is a traceable teaching-event expression policy with decoupled emotion cues and controlled evaluation. Novelty requires literature verification; connecting an LLM to Unity alone is not a research contribution.
+
+## First-year Master's seminar preparation
+
+The supplied guideline asks first-year students in the second term to survey related research, its development and unresolved problems, preferably using recent papers plus multiple related references.
+Prepare a 25-minute talk and 10-minute discussion, an approximately 300–400-character abstract distributed by the specified time one week beforehand, and an approximately 2–4-page A4 report including figures distributed as instructed on the presentation day.
+Include required title/presenter/supervisor details and complete references. The report needs personal criticism or proposals; it cannot be reduced slide copies or copied paper text.
+These requirements come from the supplied document; subsequent course/group notices determine actual arrangements. Do not infer the presentation date from the filename.
+
+See [literature and seminar preparation](avatar_literature_review.md) for candidates, queries and comparison/report structure.
+
+## Parallel Workspace and portfolio boundary
+
+Prioritize course setup, expression previews, Run auditing, version comparisons and minimal experiment exports.
+Everyday functionality is secondary: candidate areas are note/RAG citation quality and sync feedback, followed by task/calendar workflows. Actual user workflows determine order; these are not all committed deliverables.
+Reuse Registry, MCP, approvals, Usage and client scope while retaining the independent Native Agent portfolio baseline. Live Google-account acceptance, a full Context Inspector, OCR and Qdrant remain deferred.
+Preserve existing interview notes and do not add interview Q&A automatically.

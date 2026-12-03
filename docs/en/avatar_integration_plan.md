@@ -1,4 +1,4 @@
-# Avatar Backend Plan: English-Led Japanese Kana Teaching
+# Avatar Plan: English-Led Kana Teaching and the Unity Research Loop
 
 ## Goal and current state
 
@@ -6,11 +6,15 @@ The goal is English-led gojuon instruction using local Markdown Skill scripts
 for demonstrations and guided conversations. Version one is text-only: one
 teaching-model call returns both reply and expression suggestions, which the
 server validates into semantic Unity controls. Speech and independent emotion
-modules have replaceable interfaces only, without concrete providers.
+modules have replaceable interfaces; complete the baseline text teaching and
+Unity expression-playback loop first, then introduce independent emotion
+analysis and policy comparisons per the research plan.
 
-The machine is a Mac without Unity Editor. Validate through HTTP, WebSocket and
-JSON previews. See the [Workspace roadmap](internship_agent_workspace_plan.md)
-for the retained baseline and the [research plan](research_plan.md).
+Windows is the primary development environment, supporting synchronized backend
+and Unity Editor development and live integration. The backend retains
+independent HTTP, WebSocket and JSON preview validation. See the
+[Workspace roadmap](internship_agent_workspace_plan.md) for the retained
+baseline and the [research plan](research_plan.md).
 
 Implemented baseline:
 
@@ -31,8 +35,11 @@ Implemented baseline:
 Courses can be queried/selected through the API but are not automatically Agent Skills
 and are now injected for bound Session Runs. RunExecutionService/WebSocket select teaching
 from the binding; unbound WS Sessions retain the Workspace path, while HTTP teaching requires binding.
-**Batch 10 is next.** Align client event compatibility and backend stream integration.
-Live-model teaching quality and Unity playback still need acceptance.
+**Batch 10 is next (in parallel with Unity teaching-chain integration).**
+Backend/Web advance client event compatibility and monitoring integration while
+Unity builds the teaching Client/DTOs, VRM expression mapping and
+`avatar_control` consumption. Live-model teaching quality and Unity playback are
+accepted separately during live integration.
 
 ## 1. Experience and scope
 
@@ -56,17 +63,17 @@ and for comparisons with rules and independent emotion analysis.
 | --- | --- | --- |
 | A: course text | Discover/bind courses, reuse Native, multi-turn English guidance | Course/lesson versions, context, client scope, messages/Runs |
 | B: expression controls | Same-call expression parsing, mapping, durable events and JSON preview | Bounds, neutral fallback, cancellation, expiration/deduplication |
-| C: closeout | Failure regression, Mac demo, Unity handoff | Repeatable text teaching, Usage/latency, contracts and limitations |
+| C: closeout & integration | Failure regression, Windows backend & Unity live demo | Repeatable text teaching, live expression/action playback, Usage/latency and boundaries |
 
 Teaching control frontend capabilities (such as course script authoring/management,
 run monitoring and expression-event auditing) live inside the existing Personal Agent
 Workspace web app (`web/`) rather than a separate frontend; 3D rendering and live
-animation playback remain the responsibility of the future Unity client.
+animation playback are developed and integrated in parallel in the Windows Unity client.
 The current stage adds event compatibility and run-audit visibility in `web/`;
 course script authoring/editing UI is planned as a later Workspace capability (not yet implemented).
-Unity C#, scenes, speech services, separate emotion models and participant studies
-are out of scope for this stage. Preserve legacy Unity and Workspace;
-live Google-account validation remains deferred.
+Speech services, independent emotion-model integration and formal participant
+studies belong to the next research phase (see the [research plan](research_plan.md)).
+Preserve legacy Unity and Workspace; live Google-account validation remains deferred.
 
 ## 2. Local course directory
 
@@ -289,19 +296,52 @@ Each backend batch runs appropriate tests/full unittest and pauses for review.
 | 7B (implemented) | HTTP Native bridge | schemas/, services/teaching_chat.py, api/routes/teaching.py | Same WS execution/guard, bidirectional HTTP/WS conflicts, Message/Run, sanitized errors; stage A engineering |
 | 8 (implemented) | Presentation storage and teaching success transaction | models/, migrations/, repositories/, services/ | One presentation and one turn increment per run_id, recorded course version, checked state version, commit failure and cancellation coverage |
 | 9 (implemented) | Avatar events/query/preview | schemas/avatar.py, schemas/run_stream.py, services/run_event.py, services/run_execution.py, api/ | Fields, expiration, durable replay, deduplication contract and side-effect-free preview |
-| 10 (next) | Client event compatibility/stream integration | web/src/shared/api/, server/app/ | Reply-only teaching, ordinary chat unchanged; B |
+| 10 (next) | Client event compatibility/stream integration | web/src/shared/api/, server/app/ | Reply-only teaching, `avatar_control` support, ordinary chat unchanged; B |
 | 11 | Failure/cancel/disconnect/Usage regression | tests/, necessary Service fixes | Terminal correctness, no duplicate cost/state/actions, unused ports harmless |
-| 12 | Mac text demo/Unity handoff | server/scripts/, server/docs/, bilingual docs | Multi-turn teaching and expression-appropriateness cases, JSON controls, Usage/latency and pending Unity checks; C |
+| 12 | Windows end-to-end teaching & Unity live demo | server/scripts/, server/docs/, avatar-unity/, bilingual docs | Multi-turn live-model teaching, Unity expression playback, Usage/latency and boundaries; C |
 
-Speech and separate emotion Providers are not implemented in these batches.
+Speech and separate emotion Providers are not implemented in batches 10–12; once
+the live loop closes, introduce an independent text emotion model (e.g., EmoBERTa
+candidate) and affective teaching policy comparisons per the
+[research plan](research_plan.md).
 Split batch ten into reviewable backend/frontend changes as needed.
+
+### Parallel Unity development and live integration
+
+Unity already has VRM loading, a classroom, provider/model settings and chat UI;
+do not rebuild those screens. It still uses legacy `/unity/chat`. Implement in
+reviewable batches in parallel with backend batches 10–12 on Windows:
+
+1. New teaching API Client/DTOs: send `X-Client-ID`, create or reuse an owned
+   Native Agent/Session, query and bind a course, then call `/avatar/chat`. The
+   arbitrary `unity-demo` ID and legacy ChatResponse (`request_id`/`emotion`) do
+   not fit the new protocol (`run_id`/`avatar`/`fallback_reason`).
+2. Verify English text teaching and visible error feedback first, then map
+   semantic controls onto VRM expressions supported by the model, falling back
+   to neutral for missing channels. Smoothing and neutral reset belong in the
+   client presentation layer; never let the model output bone paths or Unity code.
+3. Add stop/destruction cleanup for limited actions such as nodding; base local
+   bone rotation on the initial pose with explicit coordinate and UniVRM
+   update-order notes so repeated actions do not accumulate.
+4. Connect to the implemented WebSocket `avatar_control` events for live status
+   and cancellation; deduplicate by `command_id` and respect `expires_at` /
+   `expired_action_policy=drop` so replayed events restore state without
+   replaying stale one-shot actions. Closing an HTTP request does not guarantee
+   immediate upstream cancellation.
+5. After text and playback close cleanly, add neutral/rule/LLM/adaptive
+   (independent emotion + policy) conditions and fixed-material evaluation per
+   the [research plan](research_plan.md).
+
+Workspace adds course selection and presentation debugging in parallel, followed
+by research configuration and sanitized export; see the
+[Workspace roadmap](internship_agent_workspace_plan.md).
 
 ## 8. Acceptance and limits
 
-The [Server README](../../server/README.md) owns commands: .venv/bin/python on
-Mac and .venv/Scripts/python.exe on Windows; migrate before startup and run full
-backend unittest per batch. Mock/controlled models verify plumbing, not teaching
-accuracy or actual model behavior.
+The [Server README](../../server/README.md) owns commands: `.venv/Scripts/python.exe`
+with `$env:PYTHONUTF8 = "1"` on Windows (`.venv/bin/python` remains supported on
+Mac); migrate before startup and run full backend unittest per batch.
+Mock/controlled models verify plumbing, not teaching accuracy or actual model behavior.
 
 Cases include vowels, correct/incorrect answers, hints/review/pause, rejecting
 lesson changes on a bound Session, course-version conflicts, cross-client rejection,
@@ -309,8 +349,9 @@ invalid JSON/expressions, cancellation and replay. With a live model, use fixed
 dialogues to check English explanations, kana/romaji accuracy, one question at a
 time, feedback quality and whether expressions fit the teaching objective.
 
-Without Unity, compilation, scenes, UniVRM APIs, actual expressions, action
-stop/deduplication, coordinates, interpolation, naturalness and audio sync remain
-unverified. Speech/independent emotion currently have interface acceptance only.
-Research/model selection remains in the research plan; presentation parameters
-are not measurements of student emotion.
+Backend tests do not replace live Unity verification; compilation, scenes,
+UniVRM APIs, actual expression weights, action stop/deduplication, coordinates,
+interpolation and naturalness must be accepted in the Windows Unity Editor.
+Speech/audio sync remain deferred; participant studies and independent emotion
+model selection remain in the research plan, and presentation parameters are not
+measurements of student emotion.

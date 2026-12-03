@@ -1,14 +1,14 @@
 # Avatar Unity
 
 Unity client for the research avatar agent. It displays a local VRM avatar and
-will connect the avatar presentation layer to the FastAPI server.
+connects the avatar presentation layer to the FastAPI server.
 
 ## Environment
 
 - Unity: 6000.3.15f1 (Unity 6.3 LTS)
 - UniVRM: 0.131.0
 - Primary avatar format: VRM 1.0
-- Target platform for the first demo: Windows Editor
+- Target platform for active Windows development and live integration: Windows Editor
 
 ## Project Structure
 
@@ -52,13 +52,32 @@ committed.
 - A reusable component builds the initial classroom environment.
 - The Chat client connects to `POST /api/v1/unity/chat`.
 - The LLM configuration client loads provider presets and applies a selection.
+- Provider/model settings and chat/history panels already exist under `Assets/Scripts/UI/`.
+- The current ChatResponse uses `request_id`, `emotion` and `avatar`. The new
+  teaching API uses `run_id`, `avatar` and `fallback_reason`, and requires an
+  owned Native Session with a course binding and the `X-Client-ID` header.
+- No expression-weight driver, teaching client or executable Avatar event consumer
+  is implemented. Existing DTO fields alone do not animate the model.
 
 ## Next Development Order
 
-1. Add the provider/model settings panel.
-2. Add the chat input and conversation history panel.
-3. Map server emotion values to VRM expression weights.
-4. Add script-driven teaching actions and lip sync.
+1. Add teaching Client/DTOs, course discovery/binding and Native Agent/Session setup
+   against the existing APIs. Keep the legacy chat client compatible; changing
+   only its URL or keeping the arbitrary `unity-demo` Session ID is insufficient.
+2. Verify English-led kana text teaching and visible errors through `/api/v1/avatar/chat`.
+3. Map validated semantic controls to supported VRM expressions, with bounded
+   weights, smooth transitions, neutral reset and fallback for missing channels.
+4. Add limited nodding with initial local-pose coordinates, UniVRM update-order
+   checks and cancellation/destruction cleanup. Integrate the backend WebSocket
+   `avatar_control` contract (`command_id`, `issued_at`/`expires_at`,
+   `expired_action_policy=drop`) so replayed stale actions are not replayed.
+5. Add neutral/rule/LLM/adaptive presentation conditions for controlled research
+   evaluation. Speech/lip sync and independent affect providers follow the
+   research plan.
+
+The [Avatar plan](../docs/en/avatar_integration_plan.md) owns backend/Unity handoff
+and the [research plan](../docs/en/research_plan.md) owns proposed comparisons.
+Backend tests do not establish Unity compilation, scene binding or visual quality.
 
 The local `AvatarDemo` scene currently references `male1` directly and is
 ignored. A shared scene will replace it after runtime loading is verified.

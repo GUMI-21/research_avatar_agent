@@ -38,7 +38,7 @@ the reproducible presentation scope and remaining validation boundaries.
 | `server/` | FastAPI routes, services, repositories, LangGraph, runtime adapters and tools |
 | `web/` | Unified React/TypeScript Personal Agent Workspace frontend: conversations, settings, Run/Usage views, and integrated teaching monitoring/control (script authoring UI planned) |
 | `courses/` | Local Markdown Skill teaching scripts; English-led Japanese kana is the initial course |
-| `avatar-unity/` | Unity/VRM client; further development deferred |
+| `avatar-unity/` | Unity/VRM client under active Windows integration with the teaching API and `avatar_control` events |
 | `shared/` | Reserved for shared contracts and generated types |
 | `docs/zh/`, `docs/en/` | Roadmaps and research design |
 | `server/docs/` | Backend API and logging reference |

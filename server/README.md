@@ -257,6 +257,7 @@ by Git. No cloud API key is needed for Mock chat.
 ```powershell
 New-Item -ItemType Directory -Force data | Out-Null
 $env:APP_ENV = "debug"
+$env:PYTHONUTF8 = "1"
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -268,6 +269,8 @@ API documentation is at `http://127.0.0.1:8000/docs`. Register a lowercase local
 username through `/api/v1/workspaces`, then send it as `X-Client-ID`; this is
 workspace scoping rather than authentication.
 Run commands from `server/` because the database path is relative to that directory.
+Keep `PYTHONUTF8=1` for Windows validation: course fixtures include Japanese text,
+and some existing test reads otherwise use the system's legacy encoding.
 Codex Agents additionally require `codex` on `PATH` and a working Codex/CC Switch login; the server never reads or stores Codex credentials.
 Set `codex.workspace_root` to the only directory tree Codex Agents may use; each Agent may select that root or one of its descendant project directories.
 The web settings page reads `GET /api/v1/codex/status` once per minute to show the Server host login mode, plan, and Codex rate-limit windows without exposing account identity or credentials.

@@ -2,12 +2,12 @@
 
 ## Goal
 
-This document retains the reusable Workspace baseline. Active work follows the
-[Avatar backend plan](avatar_integration_plan.md): English-led Japanese gojuon
-text teaching from local courses/ Skills and validated teaching-model expression
-suggestions. Speech and independent emotion modules have interfaces only.
+This document retains the reusable Workspace baseline and its parallel optimization track. Primary work follows the Master's research track in the
+[Avatar plan](avatar_integration_plan.md): synchronized Windows backend and Unity/VRM development for English-led Japanese gojuon
+text teaching from local `courses/` Skills and validated teaching-model expression
+suggestions. Speech and independent emotion modules retain protocol interfaces; complete the text and Unity playback loop first, then advance affective policy comparisons per the [research plan](research_plan.md).
 
-Deliver a stable Native Agent tool loop suitable for an AI Agent internship demo:
+Under the research-first rhythm, Workspace (`web/`) prioritizes teaching Avatar monitoring, research configuration, debugging and evaluation; everyday features follow actual needs as a secondary job-portfolio track. Retain and regression-test this Native Agent tool loop:
 
 > Natural-language task → model selects built-in/MCP tools (optionally guided by
 > Skills) → approval when needed → file, browser, mail or calendar operation →
@@ -24,7 +24,9 @@ expression validation, shared HTTP/WebSocket teaching execution, durable
 endpoint still uses its existing ChatService. Teaching control frontend capabilities
 (including planned course script authoring/management, run monitoring and event
 auditing) are integrated directly into Personal Agent Workspace (`web/`) rather
-than a separate web app; 3D rendering remains in the Unity client.
+than a separate web app; 3D rendering and live playback belong to the Unity client.
+Web still lacks course-selection, presentation-debugging and experimental-condition UI;
+the existing Run panel does not constitute a completed research workbench.
 
 ## Implemented baseline
 
@@ -85,11 +87,18 @@ clients without distributed infrastructure.
 
 ## Priorities
 
-The [Tool/MCP/Skill plan](tool_mcp_skill_plan.md) owns detailed scope and acceptance:
+See the [research plan](research_plan.md) for research coordination and the [Tool/MCP/Skill plan](tool_mcp_skill_plan.md) for tool permissions and acceptance.
 
-1. Review the closeout fixes, startup instructions and [demo/handoff guide](workspace_demo.md) to confirm the Workspace engineering baseline.
-2. Follow the [Avatar backend plan](avatar_integration_plan.md) for Workspace client event compatibility/monitoring, failure regression and the Mac demo; later layer teaching script authoring and control UI into the same Workspace frontend (planned, not yet implemented).
-3. Defer live Google-account validation and autonomous cloud-model tool-selection acceptance until configuration is available; neither is marked as accepted.
+| Priority | Planned change | Acceptance and dependencies |
+| --- | --- | --- |
+| P0: research monitoring & setup | `avatar_control` event compatibility, course/lesson selection, Native Session binding, version/conflict feedback | Reuse implemented REST/WS; teaching forbids tools/handoff while ordinary chat retains them |
+| P0: research debugging | Inspect reply, validated expression, fallback, course version, presentation lookup/preview, Usage and latency per Run | Reuse implemented presentation lookup and `/avatar/preview` without duplicate model calls |
+| P1: experiments | Neutral/rule/LLM/adaptive condition setup, fixed-example review, minimal sanitized export; later layer course script authoring UI | Persist condition/version; event replay is not Unity action replay; exclude hidden chain of thought and credentials |
+| P2: everyday/portfolio | Improve note/RAG citations and sync feedback, then consider task/calendar workflows | Each batch serves a concrete user workflow, reuses tools/approvals and separately reports live-account acceptance |
+
+These are planned directions; the new UI and experiment exports are not implemented. Complete the research loop first, then choose complete small everyday features from actual user needs.
+Regression-test existing runs, approvals, cancellation, reconnection and auditing against the [demo/handoff guide](workspace_demo.md).
+Live Google-account and autonomous cloud-model tool-selection acceptance remain deferred and unaccepted. Do not expand into a generic management platform.
 
 These are remaining acceptance areas, not a fixed batch count or delivery deadline. Split
 implementation into roughly 100 functional lines per reviewed batch; backend and

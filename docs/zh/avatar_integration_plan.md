@@ -1,12 +1,12 @@
-# Avatar 后端开发计划：英语五十音教学
+# Avatar 开发计划：英语五十音教学与 Unity 研究闭环
 
 ## 当前目标与状态
 
 目标已确定：用英语讲解日语五十音，依据本地 Markdown Skill 脚本进行教学演示及引导式对话。
 首版采用文本输入/输出，由教学大模型同一次调用返回回复和表情建议，后端校验后转换为 Unity 可消费的语义参数。
-语音和独立情绪模块只预留可替换接口，本阶段不接入实际服务。
+语音和独立情绪模块已预留可替换接口；当前先跑通后端与 Unity 的基础文本教学和表情播放闭环，再按研究计划接入独立情绪模型与策略对照。
 
-当前为 Mac、没有 Unity Editor。通过 HTTP、WebSocket 和 JSON 预览验证后端，真实动画另行验收。
+主开发环境为 Windows，支持后端与 Unity Editor 同步开发及实机联调；后端继续保持 HTTP、WebSocket 与 JSON 预览的独立验收。
 Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研究方向见 [研究计划](research_plan.md)。
 
 已实现基线：
@@ -27,7 +27,7 @@ Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研�
 
 课程已可通过 API 查询和选择，但不自动注册为普通 Agent Skill。
 RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；未绑定 Session 继续普通 Workspace 路径。
-**下一批是批次 10。** 推进客户端事件兼容与后端流式整合。真实模型教学质量与 Unity 播放仍待验收。
+**下一批是批次 10（并同步启动 Unity 新教学链联调）。** 后端/Web 推进客户端事件兼容与监控整合，Unity 侧并行推进教学 Client/DTO、VRM 表情映射与 `avatar_control` 事件消费；真实模型教学质量与 Unity 实机播放随联调分别验收。
 
 ## 一、课程体验与首版范围
 
@@ -45,11 +45,11 @@ RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；�
 | --- | --- | --- |
 | A：课程文本链 | 发现本地课程、绑定 Session、复用 Native、多轮英文引导 | 课程/课节版本、上下文、client 隔离、消息与 Run |
 | B：表情控制链 | 解析同轮模型表情、映射参数、持久事件与 JSON 预览 | 范围校验、中性回退、取消、去重与过期动作规则 |
-| C：收口与交接 | 完整异常回归、Mac 演示、后续 Unity 接口说明 | 可重复文本教学、Usage/耗时、协议样例与边界 |
+| C：收口与联调 | 完整异常回归、Windows 后端与 Unity 联调演示 | 可重复文本教学、表情/动作实机播放、Usage/耗时与边界 |
 
-教学控制前端（如课程脚本编写/管理、教学运行监控与表情事件审计）复合在现有 Personal Agent Workspace（`web/`）中，不另建独立 Web 前端；3D 渲染与实际动画播放由后续 Unity 客户端承担。
+教学控制前端（如课程脚本编写/管理、教学运行监控与表情事件审计）复合在现有 Personal Agent Workspace（`web/`）中，不另建独立 Web 前端；3D 渲染与实际动画播放由 Unity 客户端在 Windows 环境下同步开发联调。
 当前阶段在 `web/` 中先完成事件兼容与运行监控展示；课程脚本编写/编辑 UI 规划为 Workspace 内的后续前端能力（尚未实现）。
-Unity C#、场景、语音服务、独立情绪模型和用户研究均不属于本阶段。
+语音服务、独立情绪模型接入和正式用户研究属于下一阶段研究扩展（见 [研究计划](research_plan.md)）。
 保留旧 Unity API 和普通 Workspace；Google 真实账号联调继续后置。
 
 ## 二、本地课程目录
@@ -236,23 +236,38 @@ Repository 只 flush，Service 提交/回滚并记录提交成功日志；主键
 | 7B（已实现） | HTTP Native 桥接 | schemas/、services/teaching_chat.py、api/routes/teaching.py | 复用 WS 执行链与同一守卫、HTTP/WS 双向冲突、消息/Run、脱敏错误；阶段 A 工程链 |
 | 8（已实现） | 呈现存储与教学成功事务 | models/、migrations/、repositories/、services/ | 每个 run_id 一份呈现和一次轮次递增，记录课程版本，校验状态版本，覆盖提交失败和取消 |
 | 9（已实现） | Avatar 事件、查询与 JSON 预览 | schemas/avatar.py、schemas/run_stream.py、services/run_event.py、services/run_execution.py、api/ | 字段、有效期限、持久补发、去重契约与无副作用预览 |
-| 10（下一批） | 客户端事件兼容与后端流式整合 | web/src/shared/api/、server/app/ | 教学仅显示 reply、普通聊天不变；阶段 B |
+| 10（下一批） | 客户端事件兼容与后端流式整合 | web/src/shared/api/、server/app/ | 教学仅显示 reply、兼容 `avatar_control`、普通聊天不变；阶段 B |
 | 11 | 错误、取消、断连、用量专项回归 | tests/、必要 Service 小修复 | 完整终态、无重复计费/状态/动作、端口未启用无影响 |
-| 12 | Mac 文本教学演示及 Unity 交接 | server/scripts/、server/docs/、中英文文档 | 多轮教学及表情适切性样例、JSON 控制、Usage/耗时与待 Unity 验收项；阶段 C |
+| 12 | Windows 端到端教学与 Unity 联调演示 | server/scripts/、server/docs/、avatar-unity/、中英文文档 | 多轮真实模型教学、Unity 实机表情播放、Usage/耗时与协议边界；阶段 C |
 
-语音和独立情绪 Provider 不在上述批次中实现；后续有明确需求时再单独规划。
+语音和独立情绪 Provider 不在批次 10–12 中实现；闭环完成后按 [研究计划](research_plan.md) 分批推进独立文本情绪模型（如 EmoBERTa 候选）与情感教学策略对照。
 批次 10 如有前后端变化，拆成可独立 Review 的子批次。
+
+### Unity 同步开发与联调入口
+
+Unity 已有 VRM 加载、教室、Provider/Model 设置和聊天 UI，无需重做这些界面；当前仍使用旧 `/unity/chat`。
+在 Windows 环境下与后端批次 10–12 同步分批实现：
+
+1. 新教学 API Client/DTO：沿用 `X-Client-ID`，创建或复用自己的 Native Agent/Session，查询并绑定课程，再调用 `/avatar/chat`。
+   现有任意字符串 `unity-demo` 与旧 ChatResponse（`request_id`/`emotion`）不能直接用于新协议；新响应使用 `run_id`/`avatar`/`fallback_reason`。
+2. 先完成文本教学与错误反馈，再将语义控制映射到模型实际支持的 VRM 表情；缺失通道回退中性。
+   平滑切换和回中性由客户端呈现层承担，不让模型直接输出任意骨骼路径或 Unity 代码。
+3. 点头等有限动作增加停止/销毁清理；骨骼局部旋转基于初始姿态，明确坐标和 UniVRM 更新顺序，避免重复动作叠加。
+4. 接入后端已实现的 WebSocket `avatar_control` 事件与实时状态/取消；按 `command_id` 去重并遵循 `expires_at` / `expired_action_policy=drop`，补发用于审计，过期动作不重播。
+   HTTP 返回前关闭连接目前不保证取消模型，不将其当成已实现的取消协议。
+5. 在文本与播放闭环通过后，按 [研究计划](research_plan.md) 增加中性/规则/LLM/自适应（独立情绪+策略）条件和固定材料评估。
+
+Workspace 同步增加课程选择和呈现调试，研究配置与脱敏导出后续成批实现，详细优先级见 [路线图](internship_agent_workspace_plan.md)。
 
 ## 八、验收环境与后置范围
 
-[Server README](../../server/README.md) 维护命令：Mac 使用 .venv/bin/python，
-Windows 使用 .venv/Scripts/python.exe；启动前迁移，每批跑后端完整 unittest。
+[Server README](../../server/README.md) 维护命令：Windows 主开发环境使用 `.venv/Scripts/python.exe` 并设置 `$env:PYTHONUTF8 = "1"`（Mac 仍兼容 `.venv/bin/python`）；启动前迁移，每批跑后端完整 unittest。
 Mock/可控模型可验证管线，不证明英语教学内容或真实模型的准确性。
 
 后端案例包括元音入门、正确回答、错误回答重试、请求提示/复习/暂停、拒绝已绑定会话切课、
 课程文件变更的版本冲突、跨 client 拒绝、非法模型 JSON/表情、取消和事件补发。
 真实模型配置可用后，用固定对话检查英语讲解、假名/罗马字、一次一问、反馈质量，以及表情动作是否适合当前教学目的。
 
-没有 Unity 时不能验收 Unity 编译、场景绑定、UniVRM API、实际表情、动画去重与停止、
-骨骼坐标、插值、自然度及音画同步。语音/独立情绪模块当前只验收接口边界。
-用户研究和完整情绪模型选择仍见研究计划，不以模型表情参数代替学生情绪测量。
+后端测试不能替代 Unity 实机验收；Unity 编译、场景绑定、UniVRM API、实际表情权重、动画去重与停止、
+骨骼坐标、插值与自然度均须在 Windows Unity Editor 中单独验收。语音/音画同步继续后置；
+用户研究和独立情绪模型选择见研究计划，不以模型表情参数代替学生情绪测量。
