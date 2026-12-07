@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  AvatarControlPayload,
+  parseAvatarControl,
   RunEventFrame,
   SocketState,
   WorkspaceFrame,
@@ -28,6 +30,7 @@ export type LiveRun = {
   completedAt: string | null;
   error: string | null;
   approval: PendingApproval | null;
+  avatarControl: AvatarControlPayload | null;
 };
 
 const emptyRun: LiveRun = {
@@ -40,6 +43,7 @@ const emptyRun: LiveRun = {
   completedAt: null,
   error: null,
   approval: null,
+  avatarControl: null,
 };
 
 export function useRunStream(
@@ -101,28 +105,37 @@ function handleFrame(
     return;
   }
   if (frame.type === "replay_complete") return;
-  setRun((current) => ({
-    ...current,
-    runId: frame.run_id,
-    assistantText: frame.type === "assistant_delta"
-      ? current.assistantText + String(frame.payload.text ?? "")
-      : current.assistantText,
-    events: frame.type === "assistant_delta" ? current.events : [...current.events, frame],
-    // Cancellation can end a Run before the pending tool emits tool_finished.
-    approval: frame.type === "approval_required" ? {
-      id: String(frame.payload.approval_id),
-      toolName: String(frame.payload.tool_name),
-      risk: String(frame.payload.risk ?? ""),
-      path: String(frame.payload.path ?? ""),
-      contentPreview: String(frame.payload.content_preview ?? ""),
-      summary: toStringRecord(frame.payload.summary),
-    } : frame.type === "tool_finished" || terminalEvents.has(frame.type) ? null : current.approval,
-    status: frame.type === "run_finished" ? "completed"
-      : frame.type === "run_failed" ? "failed"
-      : frame.type === "run_cancelled" ? "cancelled"
-      : current.status,
-    completedAt: terminalEvents.has(frame.type) ? new Date().toISOString() : current.completedAt,
-  }));
+  setRun((current) => {
+    const duplicate = frame.sequence !== null
+      && current.events.some((item) => item.run_id === frame.run_id && item.sequence === frame.sequence);
+    return {
+      ...current,
+      runId: frame.run_id,
+      assistantText: frame.type === "assistant_delta"
+        ? current.assistantText + String(frame.payload.text ?? "")
+        : current.assistantText,
+      events: frame.type === "assistant_delta" || duplicate
+        ? current.events
+        : [...current.events, frame],
+      avatarControl: frame.type === "avatar_control"
+        ? parseAvatarControl(frame.payload) ?? current.avatarControl
+        : current.avatarControl,
+      // Cancellation can end a Run before the pending tool emits tool_finished.
+      approval: frame.type === "approval_required" ? {
+        id: String(frame.payload.approval_id),
+        toolName: String(frame.payload.tool_name),
+        risk: String(frame.payload.risk ?? ""),
+        path: String(frame.payload.path ?? ""),
+        contentPreview: String(frame.payload.content_preview ?? ""),
+        summary: toStringRecord(frame.payload.summary),
+      } : frame.type === "tool_finished" || terminalEvents.has(frame.type) ? null : current.approval,
+      status: frame.type === "run_finished" ? "completed"
+        : frame.type === "run_failed" ? "failed"
+        : frame.type === "run_cancelled" ? "cancelled"
+        : current.status,
+      completedAt: terminalEvents.has(frame.type) ? new Date().toISOString() : current.completedAt,
+    };
+  });
   if (terminalEvents.has(frame.type)) onTerminal(frame.run_id, sessionId);
 }
 

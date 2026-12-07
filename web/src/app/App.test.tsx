@@ -849,4 +849,83 @@ describe("Agent workspace resources", () => {
     expect(screen.getByText("1/1 已连接")).toBeInTheDocument();
     expect(screen.getByText(/运行期传输状态/)).toBeInTheDocument();
   });
+
+  it("renders pure teaching reply and audits avatar_control in Run card and Inspector", async () => {
+    renderApp();
+    const composer = screen.getByLabelText("消息");
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: "い" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    const socket = FakeWebSocket.instances[0];
+    const futureExpiry = new Date(Date.now() + 60_000).toISOString();
+    const controlPayload = {
+      schema_version: 1,
+      command_id: "avatar:run-teach-1",
+      avatar: { expression: "happy", action: "nod", intensity: 0.35, duration_ms: 800 },
+      fallback_reason: null,
+      issued_at: new Date().toISOString(),
+      expires_at: futureExpiry,
+      expired_action_policy: "drop",
+    };
+
+    act(() => {
+      socket.emit({ type: "run_started", run_id: "run-teach-1", sequence: 1, payload: {} });
+      socket.emit({
+        type: "assistant_delta",
+        run_id: "run-teach-1",
+        sequence: null,
+        payload: { text: "That's right! い is i. Which character is u?" },
+      });
+      socket.emit({ type: "avatar_control", run_id: "run-teach-1", sequence: 2, payload: controlPayload });
+      socket.emit({ type: "run_finished", run_id: "run-teach-1", sequence: 3, payload: { duration_ms: 150 } });
+    });
+
+    const replyBubble = screen.getByText("That's right! い is i. Which character is u?").closest("article");
+    expect(replyBubble).not.toBeNull();
+    expect(replyBubble).not.toHaveTextContent("avatar:run-teach-1");
+    expect(replyBubble).not.toHaveTextContent("schema_version");
+    expect(screen.getByText("Avatar 控制")).toBeInTheDocument();
+    expect(screen.getByText(/happy \/ nod · 强度 0.35 · 800 ms · avatar:run-teach-1/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByText("Avatar 呈现控制")).toBeInTheDocument();
+    expect(screen.getByText("有效窗口内")).toBeInTheDocument();
+    expect(screen.getByText("avatar:run-teach-1")).toBeInTheDocument();
+    expect(screen.getByText("happy · nod")).toBeInTheDocument();
+    expect(screen.getByText("0.35 · 800 ms")).toBeInTheDocument();
+  });
+
+  it("flags expired and fallback avatar_control events on replay without duplicating rows", async () => {
+    renderApp();
+    const composer = screen.getByLabelText("消息");
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: "hint" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    const socket = FakeWebSocket.instances[0];
+    const staleControl = {
+      schema_version: 1,
+      command_id: "avatar:run-teach-stale",
+      avatar: { expression: "neutral", action: "idle", intensity: 0, duration_ms: 0 },
+      fallback_reason: "invalid_avatar",
+      issued_at: "2025-01-01T00:00:00Z",
+      expires_at: "2025-01-01T00:00:15Z",
+      expired_action_policy: "drop",
+    };
+
+    act(() => {
+      socket.emit({ type: "run_started", run_id: "run-teach-stale", sequence: 1, payload: {} });
+      socket.emit({ type: "avatar_control", run_id: "run-teach-stale", sequence: 2, payload: staleControl });
+      socket.emit({ type: "avatar_control", run_id: "run-teach-stale", sequence: 2, payload: staleControl });
+      socket.emit({ type: "run_finished", run_id: "run-teach-stale", sequence: 3, payload: { duration_ms: 110 } });
+    });
+
+    expect(screen.getAllByText("Avatar 控制")).toHaveLength(1);
+    expect(screen.getByText(/降级：invalid_avatar · 动作已过期（drop）/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByText("动作已过期（drop）")).toBeInTheDocument();
+    expect(screen.getByText("invalid_avatar")).toBeInTheDocument();
+  });
 });

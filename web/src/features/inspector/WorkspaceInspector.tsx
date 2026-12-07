@@ -13,6 +13,7 @@ import { useMemo, useState } from "react";
 
 import { MemoryPanel } from "../memory/MemoryPanel";
 
+import { AvatarControlPayload, isAvatarControlExpired } from "../../shared/api/runSocket";
 import {
   Agent,
   RunUsage,
@@ -31,6 +32,7 @@ type Props = {
   runs: RunUsage[];
   summary?: UsageSummary;
   loading: boolean;
+  avatarControl?: AvatarControlPayload | null;
 };
 
 const statusLabels: Record<RunUsage["status"], string> = {
@@ -67,6 +69,7 @@ export function WorkspaceInspector({
   runs,
   summary,
   loading,
+  avatarControl,
 }: Props) {
   const [tab, setTab] = useState<InspectorTab>("agent");
   const showCodexUsage = agent?.runtime === "codex" && tab === "usage";
@@ -126,13 +129,21 @@ export function WorkspaceInspector({
       )}
 
       {tab === "run" && (
-        <section>
-          <h2><Activity size={15} />当前会话 Runs</h2>
-          {loading ? <p className="inspector-muted">正在读取运行记录…</p>
-            : !session ? <InspectorEmpty text="选择会话查看运行记录" />
-            : !sessionRuns.length ? <InspectorEmpty text="当前会话还没有运行记录" />
-            : sessionRuns.map((run) => <RunUsageCard key={run.id} run={run} />)}
-        </section>
+        <>
+          {avatarControl && (
+            <section>
+              <h2><Sparkles size={15} />Avatar 呈现控制</h2>
+              <AvatarControlCard control={avatarControl} />
+            </section>
+          )}
+          <section>
+            <h2><Activity size={15} />当前会话 Runs</h2>
+            {loading ? <p className="inspector-muted">正在读取运行记录…</p>
+              : !session ? <InspectorEmpty text="选择会话查看运行记录" />
+              : !sessionRuns.length ? <InspectorEmpty text="当前会话还没有运行记录" />
+              : sessionRuns.map((run) => <RunUsageCard key={run.id} run={run} />)}
+          </section>
+        </>
       )}
 
       {tab === "usage" && (
@@ -202,6 +213,27 @@ function RunUsageCard({ run }: { run: RunUsage }) {
           <div><dt><Sparkles size={11} />Skills</dt><dd>{run.skill_versions.map((skill) => `${skill.id} · ${skill.version_hash.slice(0, 8)}`).join("，")}</dd></div>
         )}
         {run.error_type && <div className="run-error"><dt><TriangleAlert size={11} />错误</dt><dd>{run.error_type}</dd></div>}
+      </dl>
+    </article>
+  );
+}
+
+function AvatarControlCard({ control }: { control: AvatarControlPayload }) {
+  const expired = isAvatarControlExpired(control);
+  const expiresMs = Date.parse(control.expires_at);
+  const expiresLabel = Number.isFinite(expiresMs) ? new Date(expiresMs).toLocaleString("zh-CN") : control.expires_at || "—";
+  return (
+    <article className="usage-card">
+      <div className="usage-card-title">
+        <b>{control.avatar.expression} / {control.avatar.action}</b>
+        <span className={expired ? "failed" : "completed"}>{expired ? "动作已过期（drop）" : "有效窗口内"}</span>
+      </div>
+      <p>{control.command_id}</p>
+      <dl>
+        <div><dt>表情 / 动作</dt><dd>{control.avatar.expression} · {control.avatar.action}</dd></div>
+        <div><dt>强度 / 时长</dt><dd>{control.avatar.intensity} · {duration(control.avatar.duration_ms)}</dd></div>
+        <div><dt>过期时间</dt><dd>{expiresLabel}</dd></div>
+        <div className={control.fallback_reason ? "run-error" : undefined}><dt>降级原因</dt><dd>{control.fallback_reason ?? "无"}</dd></div>
       </dl>
     </article>
   );

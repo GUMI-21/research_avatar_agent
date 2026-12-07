@@ -1,11 +1,12 @@
 """Coordinate one Agent Run from runtime selection to streamed events."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Coroutine, Sequence
 from contextlib import AsyncExitStack, aclosing, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from time import perf_counter
+from typing import Any, TypeVar
 
 from anyio import CancelScope
 from pydantic import ValidationError
@@ -95,6 +96,30 @@ def _optional_token_count(value: object) -> int | None:
 
 def _elapsed_ms(started_at: float) -> int:
     return max(0, int((perf_counter() - started_at) * 1000))
+
+
+_ResultT = TypeVar("_ResultT")
+
+
+async def _finish_before_cancel(
+    coro: Coroutine[Any, Any, _ResultT],
+    *,
+    reraise_cancel: bool = True,
+) -> _ResultT:
+    # 类似 Go 的 context.WithoutCancel：让已发出的短 SQLite 提交先完成，再向上传播取消，
+    # 避免强行中断 aiosqlite 写事务造成连接泄漏、database is locked 或 Windows 文件占用。
+    task = asyncio.create_task(coro)
+    cancelled = False
+    with CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+    result = task.result()
+    if cancelled and reraise_cancel:
+        raise asyncio.CancelledError
+    return result
 
 
 # 装配短期上下文
@@ -684,6 +709,32 @@ class RunExecutionService:
         )
 
     async def _process(
+        self,
+        client_id: str,
+        run_id: str,
+        event: RuntimeEvent,
+        *,
+        duration_ms: int | None = None,
+        time_to_first_token_ms: int | None = None,
+        commit: bool = True,
+    ) -> StreamedRunEvent | None:
+        coro = self._process_once(
+            client_id,
+            run_id,
+            event,
+            duration_ms=duration_ms,
+            time_to_first_token_ms=time_to_first_token_ms,
+            commit=commit,
+        )
+        if not commit:
+            return await coro
+        # 已提交终态事件不再补抛取消，避免外层将其二次覆盖为 cancelled。
+        return await _finish_before_cancel(
+            coro,
+            reraise_cancel=event.type not in TERMINAL_EVENTS,
+        )
+
+    async def _process_once(
         self,
         client_id: str,
         run_id: str,

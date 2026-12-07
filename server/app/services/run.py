@@ -139,6 +139,8 @@ class RunService:
 
     # services调用repositories数据库的封装方法，如果成功就commit，有错误就rollback
     async def _commit(self, action: str, run: RunRecord) -> None:
+        # 先缓存字段，避免 commit 失败并 rollback() 后访问过期 ORM 属性触发 MissingGreenlet。
+        client_id, run_id, status = run.client_id, run.id, run.status
         try:
             await self._session.commit()
         except Exception as error:
@@ -147,8 +149,8 @@ class RunService:
                 "db_mutation_rolled_back table=runs business=agent_run "
                 "action={} client_id={} run_id={} error_type={}",
                 action,
-                run.client_id,
-                run.id,
+                client_id,
+                run_id,
                 type(error).__name__,
             )
             raise
@@ -156,7 +158,7 @@ class RunService:
             "db_mutation_committed table=runs business=agent_run action={} "
             "client_id={} run_id={} status={}",
             action,
-            run.client_id,
-            run.id,
-            run.status,
+            client_id,
+            run_id,
+            status,
         )

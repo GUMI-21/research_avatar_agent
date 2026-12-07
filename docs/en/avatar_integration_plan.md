@@ -31,15 +31,17 @@ Implemented baseline:
 - POST /avatar/chat: a non-streaming HTTP bridge to the same teaching Run, returning plain reply, validated avatar, fallback reason and run_id; it shares WS/binding ownership and forbids unbound fallback to Workspace.
 - Teaching success transaction: atomically commit the reply, presentation record, turn progress, successful Run status and terminal event. Publish success after commit.
 - `avatar_control` event, presentation query and JSON preview: persist `avatar_control` (with deterministic `command_id`, `issued_at`/`expires_at` and `expired_action_policy=drop`) in the same teaching success transaction ahead of `run_finished`, preserving original timestamps on replay; add `GET /avatar/runs/{run_id}/presentation` and side-effect-free `POST /avatar/preview`.
+- Client event compatibility and Windows disconnect fix (batch 10): resolve the WS disconnect cancellation race on `aiosqlite` writes and post-rollback `MissingGreenlet`; add `avatar_control` support in `web/` with reply-only teaching bubbles and structured Inspector auditing (expression/action/intensity/duration/fallback/expiry) without affecting ordinary Workspace chat.
+- Unity U1–U2 (implemented in C#, pending Editor live acceptance): preserve legacy `UnityChatClient` compatibility while adding `TeachingContracts` / `TeachingApiClient` (`X-Client-ID`, idempotent Native Agent reuse, course discovery/binding, `/avatar/chat`, `/avatar/preview`) and `VrmExpressionController` / `TeachingAvatarBridge` (UniVRM 0.131.0 smoothed weights, neutral reset and missing-channel fallback).
 
 Courses can be queried/selected through the API but are not automatically Agent Skills
 and are now injected for bound Session Runs. RunExecutionService/WebSocket select teaching
 from the binding; unbound WS Sessions retain the Workspace path, while HTTP teaching requires binding.
-**Batch 10 is next (in parallel with Unity teaching-chain integration).**
-Backend/Web advance client event compatibility and monitoring integration while
-Unity builds the teaching Client/DTOs, VRM expression mapping and
-`avatar_control` consumption. Live-model teaching quality and Unity playback are
-accepted separately during live integration.
+**Batch 11 is next (in parallel with Unity U3–U4).**
+Backend adds failure/cancel/disconnect/Usage regression coverage while Unity
+implements bounded `nod` actions and WebSocket `avatar_control` consumption
+(`command_id` deduplication and expiry drop). Live-model teaching quality and
+Unity playback are accepted separately during live integration.
 
 ## 1. Experience and scope
 
@@ -296,8 +298,8 @@ Each backend batch runs appropriate tests/full unittest and pauses for review.
 | 7B (implemented) | HTTP Native bridge | schemas/, services/teaching_chat.py, api/routes/teaching.py | Same WS execution/guard, bidirectional HTTP/WS conflicts, Message/Run, sanitized errors; stage A engineering |
 | 8 (implemented) | Presentation storage and teaching success transaction | models/, migrations/, repositories/, services/ | One presentation and one turn increment per run_id, recorded course version, checked state version, commit failure and cancellation coverage |
 | 9 (implemented) | Avatar events/query/preview | schemas/avatar.py, schemas/run_stream.py, services/run_event.py, services/run_execution.py, api/ | Fields, expiration, durable replay, deduplication contract and side-effect-free preview |
-| 10 (next) | Client event compatibility/stream integration | web/src/shared/api/, server/app/ | Reply-only teaching, `avatar_control` support, ordinary chat unchanged; B |
-| 11 | Failure/cancel/disconnect/Usage regression | tests/, necessary Service fixes | Terminal correctness, no duplicate cost/state/actions, unused ports harmless |
+| 10 (implemented) | Client event compatibility/stream integration | web/src/, server/app/services/ | Reply-only teaching, `avatar_control` support, Windows disconnect fix, ordinary chat unchanged; B |
+| 11 (next) | Failure/cancel/disconnect/Usage regression | tests/, necessary Service fixes | Terminal correctness, no duplicate cost/state/actions, unused ports harmless |
 | 12 | Windows end-to-end teaching & Unity live demo | server/scripts/, server/docs/, avatar-unity/, bilingual docs | Multi-turn live-model teaching, Unity expression playback, Usage/latency and boundaries; C |
 
 Speech and separate emotion Providers are not implemented in batches 10–12; once

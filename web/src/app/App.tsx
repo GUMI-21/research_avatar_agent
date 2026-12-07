@@ -19,6 +19,7 @@ import { FormEvent, KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useSta
 import { WorkspaceInspector } from "../features/inspector/WorkspaceInspector";
 import { LiveRun, PendingApproval, useRunStream } from "../features/runs/useRunStream";
 import { WorkspaceSettings } from "../features/settings/WorkspaceSettings";
+import { isAvatarControlExpired, parseAvatarControl } from "../shared/api/runSocket";
 import { getClientId, saveClientId } from "../shared/clientIdentity";
 import {
   Agent,
@@ -66,6 +67,7 @@ const eventLabels: Record<string, string> = {
   handoff_started: "开始转交",
   handoff_finished: "转交完成",
   usage_updated: "用量更新",
+  avatar_control: "Avatar 控制",
   run_finished: "运行完成",
   run_failed: "运行失败",
   run_cancelled: "运行取消",
@@ -85,6 +87,20 @@ function eventDetail(type: string, payload: Record<string, unknown>, agents: Age
   }
   if (type === "usage_updated") {
     return `${payload.provider || "provider"} · ${payload.model || "model"} · ${payload.input_tokens ?? "?"}/${payload.output_tokens ?? "?"} tokens`;
+  }
+  if (type === "avatar_control") {
+    const control = parseAvatarControl(payload);
+    if (!control) return "控制参数格式无效";
+    const { expression, action, intensity, duration_ms } = control.avatar;
+    const parts = [
+      `${expression} / ${action}`,
+      `强度 ${intensity}`,
+      `${duration_ms} ms`,
+      control.command_id,
+    ];
+    if (control.fallback_reason) parts.push(`降级：${control.fallback_reason}`);
+    if (isAvatarControlExpired(control)) parts.push("动作已过期（drop）");
+    return parts.join(" · ");
   }
   if (type === "run_finished" || type === "run_failed" || type === "run_cancelled") {
     return payload.duration_ms == null ? "终态已持久化" : `${payload.duration_ms} ms`;
@@ -580,6 +596,7 @@ export function App() {
         runs={runsQuery.data ?? []}
         summary={usageQuery.data}
         loading={runsQuery.isLoading}
+        avatarControl={liveHere ? stream.run.avatarControl : null}
       />
 
       {dialog === "settings" && (

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WorkspaceRunSocket } from "./runSocket";
+import {
+  isAvatarControlExpired,
+  parseAvatarControl,
+  WorkspaceFrame,
+  WorkspaceRunSocket,
+} from "./runSocket";
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -83,6 +88,57 @@ describe("WorkspaceRunSocket", () => {
       type: "resume_run", run_id: "run-1", after_sequence: 3, limit: 100,
     });
     expect(frames).toEqual(["run_started"]);
+    client.close();
+  });
+
+  it("receives and replays durable avatar_control events with original timestamps", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    const received: WorkspaceFrame[] = [];
+    const client = new WorkspaceRunSocket(
+      "client-a",
+      (frame) => received.push(frame),
+      () => undefined,
+    );
+
+    client.connect();
+    const first = FakeWebSocket.instances[0];
+    first.open();
+    client.sendMessage("session-1", "hi");
+    first.emit({ type: "run_started", run_id: "run-teach", sequence: 1, payload: {} });
+    first.disconnect();
+    vi.advanceTimersByTime(1_000);
+
+    const second = FakeWebSocket.instances[1];
+    second.open();
+    expect(JSON.parse(second.sent[0])).toEqual({
+      type: "resume_run", run_id: "run-teach", after_sequence: 1, limit: 100,
+    });
+
+    const controlPayload = {
+      schema_version: 1,
+      command_id: "avatar:run-teach",
+      avatar: { expression: "happy", action: "nod", intensity: 0.4, duration_ms: 800 },
+      fallback_reason: null,
+      issued_at: "2026-09-10T08:00:00Z",
+      expires_at: "2026-09-10T08:00:15Z",
+      expired_action_policy: "drop",
+    };
+    second.emit({ type: "avatar_control", run_id: "run-teach", sequence: 2, payload: controlPayload });
+    second.emit({ type: "run_finished", run_id: "run-teach", sequence: 3, payload: { duration_ms: 90 } });
+    second.emit({ type: "replay_complete", run_id: "run-teach", last_sequence: 3, count: 2, has_more: false });
+
+    expect(received.map((frame) => frame.type)).toEqual([
+      "run_started", "avatar_control", "run_finished", "replay_complete",
+    ]);
+    const parsed = parseAvatarControl(controlPayload);
+    expect(parsed).toEqual(controlPayload);
+    expect(isAvatarControlExpired(parsed!, Date.parse("2026-09-10T08:00:10Z"))).toBe(false);
+    expect(isAvatarControlExpired(parsed!, Date.parse("2026-09-10T08:00:16Z"))).toBe(true);
+    expect(parseAvatarControl({ schema_version: 2 })).toBeNull();
+    expect(parseAvatarControl(null as unknown as Record<string, unknown>)).toBeNull();
+    expect(parseAvatarControl({ ...controlPayload, avatar: { ...controlPayload.avatar, intensity: Number.NaN } })).toBeNull();
+    expect(parseAvatarControl({ ...controlPayload, avatar: { ...controlPayload.avatar, duration_ms: Number.POSITIVE_INFINITY } })).toBeNull();
     client.close();
   });
 });

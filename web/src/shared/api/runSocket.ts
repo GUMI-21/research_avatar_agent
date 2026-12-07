@@ -6,7 +6,56 @@ export type RunEventType =
   | "retrieval_started" | "retrieval_result" | "context_prepared"
   | "tool_started" | "tool_finished"
   | "handoff_requested" | "handoff_started" | "handoff_finished"
-  | "usage_updated" | "assistant_delta" | "approval_required" | "provider_retry";
+  | "usage_updated" | "assistant_delta" | "approval_required" | "provider_retry"
+  | "avatar_control";
+
+export type AvatarControl = {
+  expression: string;
+  action: string;
+  intensity: number;
+  duration_ms: number;
+};
+
+export type AvatarControlPayload = {
+  schema_version: 1;
+  command_id: string;
+  avatar: AvatarControl;
+  fallback_reason: "invalid_avatar" | null;
+  issued_at: string;
+  expires_at: string;
+  expired_action_policy: "drop";
+};
+
+export function parseAvatarControl(payload: Record<string, unknown>): AvatarControlPayload | null {
+  if (!payload || typeof payload !== "object") return null;
+  const raw = payload.avatar;
+  if (
+    payload.schema_version !== 1 || typeof payload.command_id !== "string"
+    || typeof payload.issued_at !== "string" || typeof payload.expires_at !== "string"
+    || payload.expired_action_policy !== "drop"
+    || !raw || typeof raw !== "object" || Array.isArray(raw)
+  ) return null;
+  const { expression, action, intensity, duration_ms } = raw as Record<string, unknown>;
+  if (
+    typeof expression !== "string" || typeof action !== "string"
+    || typeof intensity !== "number" || !Number.isFinite(intensity)
+    || typeof duration_ms !== "number" || !Number.isFinite(duration_ms)
+  ) return null;
+  return {
+    schema_version: 1,
+    command_id: payload.command_id,
+    avatar: { expression, action, intensity, duration_ms },
+    fallback_reason: payload.fallback_reason === "invalid_avatar" ? "invalid_avatar" : null,
+    issued_at: payload.issued_at,
+    expires_at: payload.expires_at,
+    expired_action_policy: "drop",
+  };
+}
+
+export function isAvatarControlExpired(control: AvatarControlPayload, nowMs = Date.now()): boolean {
+  const expiresMs = Date.parse(control.expires_at);
+  return Number.isFinite(expiresMs) && nowMs > expiresMs;
+}
 
 export type RunEventFrame = {
   type: RunEventType;
