@@ -276,3 +276,230 @@ an arbitrary host, a custom `base_url` requires a client-submitted key.
 This unauthenticated configuration endpoint is intended only for the local
 demo server bound to `127.0.0.1`. Add authentication and TLS before exposing
 them to an untrusted network.
+
+## Avatar Teaching API
+
+English-led Japanese kana teaching endpoints reuse the shared Native Agent Run
+pipeline (`RunExecutionService`), client-scoped persistence (`X-Client-ID`),
+and process-local `SessionRunGuard`. Tools and Agent handoffs are disabled
+while a Session is in teaching mode.
+
+### Course catalog
+
+```http
+GET /api/v1/avatar/courses
+X-Client-ID: teaching-demo
+```
+
+Returns server-validated metadata for courses discovered under the configured
+course roots. Raw Markdown lesson scripts and filesystem paths are never
+returned:
+
+```jsonc
+{
+  "courses": [
+    {
+      "id": "gojuon-en",
+      "name": "Japanese Gojuon in English",
+      "description": "English-led hiragana and katakana script.",
+      "lesson_ids": ["hiragana-vowels", "hiragana-rows", "katakana-review"],
+      "version_hash": "f4657d3b...", // string, SHA-256 of the local SKILL.md bytes
+      "instruction_language": "en",
+      "target_language": "ja"
+    }
+  ]
+}
+```
+
+### Teaching session binding
+
+```http
+GET /api/v1/avatar/sessions/{session_id}/teaching
+PUT /api/v1/avatar/sessions/{session_id}/teaching
+X-Client-ID: teaching-demo
+Content-Type: application/json
+```
+
+`PUT` binds an owned `native` Session to a catalog course/lesson and pins its
+`course_version` hash. Sending `{}` selects the default course (`gojuon-en`)
+and lesson (`hiragana-vowels`). Repeating the same binding is idempotent;
+switching lessons, upgrading a modified script hash, or binding a busy/non-native
+Session returns `409`. Missing Sessions, courses, or cross-client IDs return `404`.
+
+Response:
+
+```jsonc
+{
+  "course_id": "gojuon-en",
+  "lesson_id": "hiragana-vowels",
+  "instruction_language": "en",
+  "target_language": "ja",
+  "session_id": "session-id",
+  "course_version": "f4657d3b...", // string, pinned SKILL.md SHA-256
+  "completed_turns": 0, // integer, committed turns (not mastery)
+  "state_version": 1, // integer, optimistic concurrency counter
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": "2026-01-01T00:00:00Z"
+}
+```
+
+### Non-streaming HTTP teaching turn
+
+```http
+POST /api/v1/avatar/chat
+X-Client-ID: teaching-demo
+Content-Type: application/json
+```
+
+Request (`session_id` max 36 chars, `message` max 10,000 chars, extra fields forbidden):
+
+```jsonc
+{
+  "session_id": "session-id",
+  "message": "Is あ pronounced a?"
+}
+```
+
+Response (`200 OK` only after the turn, presentation, progress, and terminal
+events commit atomically):
+
+```jsonc
+{
+  "schema_version": 1,
+  "session_id": "session-id",
+  "run_id": "run-id", // correlate usage via GET /api/v1/usage/runs
+  "reply": "That's right! あ is 'a'. Next, which vowel is い?", // plain text only
+  "avatar": {
+    "expression": "happy", // neutral | happy | sad | angry | relaxed | surprised
+    "action": "nod", // idle | nod | wave
+    "intensity": 0.45, // float [0, 1]
+    "duration_ms": 800 // integer [0, 60000]
+  },
+  "fallback_reason": null // null or "invalid_avatar" when avatar fell back to neutral/idle
+}
+```
+
+Status codes:
+
+- `400`: active LLM provider configuration is invalid or incomplete
+- `404`: unbound Session, unknown/cross-client Session, or unavailable course/lesson
+- `409`: Session already has an active Run (`session_busy`), non-native target, or script version conflict
+- `422`: blank/oversized fields or forbidden extra keys
+- `502`: invalid model teaching JSON output or upstream provider failure (raw model JSON is never echoed)
+- `503`: teaching dependencies or runtime unavailable
+- `504`: upstream LLM request timed out
+
+### Persisted presentation query
+
+```http
+GET /api/v1/avatar/runs/{run_id}/presentation
+X-Client-ID: teaching-demo
+```
+
+Returns the committed presentation for an owned `run_id` (404 if missing or
+owned by another client):
+
+```jsonc
+{
+  "run_id": "run-id",
+  "course_id": "gojuon-en",
+  "lesson_id": "hiragana-vowels",
+  "course_version": "f4657d3b...",
+  "schema_version": 1,
+  "avatar": {
+    "expression": "happy",
+    "action": "nod",
+    "intensity": 0.45,
+    "duration_ms": 800
+  },
+  "fallback_reason": null,
+  "command_id": "avatar:run-id" // deterministic ID shared with WS avatar_control
+}
+```
+
+### Side-effect-free Avatar preview
+
+```http
+POST /api/v1/avatar/preview
+X-Client-ID: teaching-demo
+Content-Type: application/json
+```
+
+Validates a candidate `avatar` object without calling an LLM, modifying any
+Session, or acquiring `SessionRunGuard`. Invalid avatar candidates fall back to
+`neutral`/`idle` with `fallback_reason: "invalid_avatar"`:
+
+```jsonc
+// Request
+{
+  "schema_version": 1,
+  "avatar": { "expression": "happy", "action": "nod", "intensity": 0.4, "duration_ms": 800 }
+}
+
+// Response
+{
+  "schema_version": 1,
+  "command_id": "preview:7f9e...",
+  "avatar": { "expression": "happy", "action": "nod", "intensity": 0.4, "duration_ms": 800 },
+  "fallback_reason": null,
+  "issued_at": "2026-01-01T00:00:00Z",
+  "expires_at": "2026-01-01T00:00:15Z",
+  "expired_action_policy": "drop"
+}
+```
+
+### WebSocket `avatar_control` event and replay contract
+
+Bound Sessions reuse `WS /api/v1/ws?client_id={client_id}`. Teaching replies
+stream only plain text via `assistant_delta`. On atomic commit, the server
+persists and emits a durable `avatar_control` event immediately before
+`run_finished`:
+
+```jsonc
+{
+  "type": "avatar_control",
+  "run_id": "run-id",
+  "sequence": 3,
+  "payload": {
+    "schema_version": 1,
+    "command_id": "avatar:run-id", // deduplicate per command_id
+    "avatar": { "expression": "happy", "action": "nod", "intensity": 0.45, "duration_ms": 800 },
+    "fallback_reason": null,
+    "issued_at": "2026-01-01T00:00:00Z",
+    "expires_at": "2026-01-01T00:00:15Z", // original timestamp preserved on resume_run replay
+    "expired_action_policy": "drop"
+  }
+}
+```
+
+Client consumption rules:
+
+- Deduplicate by `command_id` (`avatar:{run_id}`): never replay one-shot actions
+  for an already-consumed `command_id`.
+- On reconnect replay (`resume_run`), `issued_at` and `expires_at` keep their
+  original committed timestamps. When current UTC time exceeds `expires_at`,
+  clients may still restore `expression` state for display/audit, but must drop
+  the stale one-shot `action` (`expired_action_policy: "drop"`).
+
+### Windows PowerShell end-to-end demo script
+
+Run from `server/` after applying Alembic migrations (for `live` mode):
+
+```powershell
+# Offline repeatable pipeline demo (isolated temp SQLite + scripted LLM, no API key required)
+$env:APP_ENV = "debug"
+$env:PYTHONUTF8 = "1"
+.\.venv\Scripts\python.exe scripts\demo_teaching.py --mode inprocess
+
+# Live demo against a running server with a configured cloud LLM provider
+.\.venv\Scripts\python.exe scripts\demo_teaching.py --mode live --base-url http://127.0.0.1:8000 --client-id teaching-demo
+```
+
+Verification boundaries:
+
+- `--mode inprocess` validates the HTTP/persistence/validation/fallback/usage
+  pipeline deterministically; it does **not** prove natural-language teaching
+  quality of a real cloud LLM (validate real models with `--mode live`).
+- Backend demos and tests do **not** replace Windows Unity Editor compilation,
+  scene wiring, `.meta` verification, or visual VRM expression/nod playback
+  acceptance.

@@ -34,14 +34,15 @@ Implemented baseline:
 - Client event compatibility and Windows disconnect fix (batch 10): resolve the WS disconnect cancellation race on `aiosqlite` writes and post-rollback `MissingGreenlet`; add `avatar_control` support in `web/` with reply-only teaching bubbles and structured Inspector auditing (expression/action/intensity/duration/fallback/expiry) without affecting ordinary Workspace chat.
 - Unity U1–U4 (implemented in C#, pending Windows Unity Editor compile and live acceptance): preserve legacy `UnityChatClient` compatibility while adding `TeachingContracts` / `TeachingApiClient` (`X-Client-ID`, idempotent Native Agent reuse, course discovery/binding, `/avatar/chat`, `/avatar/preview`), `VrmExpressionController` (UniVRM 0.131.0 smoothed weights, neutral reset and missing-channel fallback), `VrmActionController` (initial-pose-anchored bounded `nod` and safe `wave` fallback), `TeachingAvatarBridge`, and `TeachingStreamContracts` / `AvatarControlEventConsumer` / `TeachingRunWebSocketClient` (native `ClientWebSocket`, main-thread dispatch, `command_id` deduplication and fail-closed `expires_at` drop).
 - Failure/cancel/disconnect/Usage regression (batch 11): shield rollback against repeated cancellation and set terminal commit guard in `RunExecutionService`; add `test_teaching_regression.py` covering bad output, invalid-avatar fallback consistency, cancellation/disconnect/replay idempotency and cross-client isolation, single-call LLM Usage tracking, and unused optional port safety.
+- Windows end-to-end teaching demo and protocol handoff (batch 12): add `server/scripts/demo_teaching.py` (`--mode inprocess` offline 4-turn check including `invalid_avatar` fallback, and `--mode live` against a running server), `test_demo_teaching_script.py`, and the `Avatar Teaching API` / `avatar_control` reference section in `server/docs/api.md`.
 
 Courses can be queried/selected through the API but are not automatically Agent Skills
 and are now injected for bound Session Runs. RunExecutionService/WebSocket select teaching
 from the binding; unbound WS Sessions retain the Workspace path, while HTTP teaching requires binding.
-**Batch 12 is next (in parallel with Windows Unity Editor compile & live integration).**
-Deliver the repeatable Windows end-to-end teaching demo script and integration
-docs while verifying Unity Editor compilation, `.meta` generation, and live
-VRM expression/action playback.
+**Backend stages A–C (batches 1–12) are complete.** Complete Windows Unity
+compile and live expression/action acceptance next, then advance the independent
+text emotion module (EmoBERTa candidate), affective teaching policy and
+multi-condition evaluation per the [research plan](research_plan.md).
 
 ## 1. Experience and scope
 
@@ -300,7 +301,7 @@ Each backend batch runs appropriate tests/full unittest and pauses for review.
 | 9 (implemented) | Avatar events/query/preview | schemas/avatar.py, schemas/run_stream.py, services/run_event.py, services/run_execution.py, api/ | Fields, expiration, durable replay, deduplication contract and side-effect-free preview |
 | 10 (implemented) | Client event compatibility/stream integration | web/src/, server/app/services/ | Reply-only teaching, `avatar_control` support, Windows disconnect fix, ordinary chat unchanged; B |
 | 11 (implemented) | Failure/cancel/disconnect/Usage regression | tests/test_teaching_regression.py, services/run_execution.py | Terminal correctness, shielded rollback, no duplicate cost/state/actions, unused ports harmless |
-| 12 (next) | Windows end-to-end teaching & Unity live demo | server/scripts/, server/docs/, avatar-unity/, bilingual docs | Multi-turn live-model teaching script, Unity Editor compile & playback, Usage/latency and boundaries; C |
+| 12 (implemented) | Windows end-to-end teaching demo & protocol docs | server/scripts/demo_teaching.py, server/docs/api.md, tests/ | Offline/live multi-turn demo, presentation/preview/Usage checks, API & boundary docs; C |
 
 Speech and separate emotion Providers are not implemented in batches 10–12; once
 the live loop closes, introduce an independent text emotion model (e.g., EmoBERTa
