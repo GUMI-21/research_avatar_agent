@@ -231,8 +231,8 @@ class RunExecutionService:
                         yield item
             except asyncio.CancelledError:
                 if run_id is not None and not terminal and not committed_terminal[0]:
-                    # 取消也可能打断数据库 flush，先复位事务才能补写取消状态。
-                    await self._session.rollback()
+                    # 取消也可能打断数据库 flush；屏蔽重复取消以完成回滚，避免会话处于脏事务状态。
+                    await _finish_before_cancel(self._session.rollback(), reraise_cancel=False)
                     cancelled = await self._process(client_id, run_id, RuntimeEvent(type=RuntimeEventType.RUN_CANCELLED))
                     if cancelled is not None:
                         yield cancelled
@@ -240,6 +240,7 @@ class RunExecutionService:
             except GeneratorExit:
                 # 发送失败等消费者提前关闭的情况，不再 yield，但补记取消终态（若成功事务已提交则不再覆盖）。
                 if run_id is not None and not terminal and not committed_terminal[0]:
+                    await _finish_before_cancel(self._session.rollback(), reraise_cancel=False)
                     _ = await self._process(client_id, run_id, RuntimeEvent(type=RuntimeEventType.RUN_CANCELLED))
                 raise
 
@@ -518,6 +519,7 @@ class RunExecutionService:
                         duration_ms=_elapsed_ms(execution_started),
                         time_to_first_token_ms=time_to_first_token_ms,
                     )
+                    committed_terminal[0] = True
                     if streamed is not None:
                         yield streamed
                 raise
@@ -613,7 +615,7 @@ class RunExecutionService:
                     _elapsed_ms(execution_started), time_to_first_token_ms,
                 )
             except Exception as error:
-                await self._session.rollback()
+                await _finish_before_cancel(self._session.rollback(), reraise_cancel=False)
                 failure = await self._process_terminal(
                     client_id, run_id, RuntimeEvent(
                         RuntimeEventType.RUN_FAILED, {"error_type": type(error).__name__},

@@ -18,6 +18,10 @@ namespace ResearchAvatarAgent.Avatar
         [SerializeField]
         private VrmExpressionController expressionController;
 
+        [SerializeField]
+        [Tooltip("Optional bounded action controller (nod/idle); auto-resolved on the same object if present.")]
+        private VrmActionController actionController;
+
         [Header("Teaching Session")]
         [SerializeField]
         [Tooltip("Existing bound Native Session ID; leave blank to bootstrap via EnsureSessionReadyAsync.")]
@@ -44,6 +48,9 @@ namespace ResearchAvatarAgent.Avatar
         [SerializeField]
         private string previewExpression = EmotionLabels.Happy;
 
+        [SerializeField]
+        private string previewAction = AvatarActions.Nod;
+
         [SerializeField, Range(0f, 1f)]
         private float previewIntensity = 0.5f;
 
@@ -67,6 +74,49 @@ namespace ResearchAvatarAgent.Avatar
             if (expressionController == null)
             {
                 expressionController = GetComponent<VrmExpressionController>();
+            }
+
+            if (actionController == null)
+            {
+                actionController = GetComponent<VrmActionController>();
+            }
+        }
+
+        /// <summary>
+        /// Applies a validated avatar control to both expression and bounded action controllers.
+        /// </summary>
+        public void ApplyAvatarControl(AvatarControlDto control)
+        {
+            if (expressionController != null)
+            {
+                expressionController.ApplyControl(control);
+            }
+
+            if (actionController != null)
+            {
+                actionController.ApplyControl(control);
+            }
+        }
+
+        /// <summary>
+        /// Applies a WebSocket avatar_control dispatch result while honoring deduplication and
+        /// expired_action_policy = "drop" (replayed expired events restore expression only).
+        /// </summary>
+        public void ApplyAvatarControlDispatch(AvatarControlDispatchResult dispatch)
+        {
+            if (dispatch == null || !dispatch.Accepted || dispatch.ResolvedControl == null)
+            {
+                return;
+            }
+
+            if (dispatch.ShouldApplyExpression && expressionController != null)
+            {
+                expressionController.ApplyControl(dispatch.ResolvedControl);
+            }
+
+            if (dispatch.ShouldApplyAction && actionController != null)
+            {
+                actionController.ApplyControl(dispatch.ResolvedControl);
             }
         }
 
@@ -137,10 +187,7 @@ namespace ResearchAvatarAgent.Avatar
             }
 
             LastChatResponse = response;
-            if (expressionController != null)
-            {
-                expressionController.ApplyControl(response.avatar);
-            }
+            ApplyAvatarControl(response.avatar);
 
             OnTeachingReplyReceived?.Invoke(response);
             return response;
@@ -166,10 +213,7 @@ namespace ResearchAvatarAgent.Avatar
             }
 
             LastPreviewPayload = payload;
-            if (expressionController != null)
-            {
-                expressionController.ApplyControl(payload.avatar);
-            }
+            ApplyAvatarControl(payload.avatar);
 
             OnAvatarPreviewReceived?.Invoke(payload);
             return payload;
@@ -233,7 +277,8 @@ namespace ResearchAvatarAgent.Avatar
                 var payload = await PreviewAndPlayExpressionAsync(
                     previewExpression,
                     previewIntensity,
-                    previewDurationMs
+                    previewDurationMs,
+                    previewAction
                 );
                 if (this == null || payload == null)
                 {

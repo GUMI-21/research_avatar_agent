@@ -25,11 +25,12 @@ Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研�
 - 教学成功事务：原子提交回复、呈现记录、轮次进度、Run 成功状态和终态事件。提交成功后才对外发送成功终态。
 - `avatar_control` 事件、呈现查询与 JSON 预览：教学成功事务在同一提交中写入 `avatar_control`（含确定性 `command_id`、`issued_at`/`expires_at` 与 `expired_action_policy=drop`）并紧邻 `run_finished` 前发出，重放保留原时间戳；新增 `GET /avatar/runs/{run_id}/presentation` 与无副作用 `POST /avatar/preview`。
 - 客户端事件兼容与 Windows 断连修复（批次 10）：修复 WS 断连取消打断 `aiosqlite` 写锁与回滚后 `MissingGreenlet` 竞态；`web/` 正式兼容 `avatar_control` 扩展事件，教学聊天气泡仅展示纯文本 `reply`，Inspector 展示呈现参数、降级原因与过期状态，普通 Workspace 不受影响。
-- Unity U1–U2（代码已实现，待 Editor 实机验收）：保留旧 `UnityChatClient` 兼容，新增 `TeachingContracts` / `TeachingApiClient`（`X-Client-ID`、幂等复用 Native Agent、课程发现/绑定、`/avatar/chat` 与 `/avatar/preview`）以及 `VrmExpressionController` / `TeachingAvatarBridge`（UniVRM 0.131.0 平滑表情权重过渡、到期回中性与缺失通道回退）。
+- Unity U1–U4（代码已实现，待 Windows Unity Editor 编译与实机验收）：保留旧 `UnityChatClient` 兼容，新增 `TeachingContracts` / `TeachingApiClient`（`X-Client-ID`、幂等复用 Native Agent、课程发现/绑定、`/avatar/chat` 与 `/avatar/preview`）、`VrmExpressionController`（UniVRM 0.131.0 平滑表情权重过渡、到期回中性与缺失通道回退）、`VrmActionController`（基于初始局部姿态的有界 `nod` 点头与 `wave` 安全回退）、`TeachingAvatarBridge` 及 `TeachingStreamContracts` / `AvatarControlEventConsumer` / `TeachingRunWebSocketClient`（原生 `ClientWebSocket`、主线程分发、`command_id` 去重与 `expires_at` 过期丢弃）。
+- 错误/取消/断连/用量专项回归（批次 11）：加固 `RunExecutionService` 取消回滚防二次取消与终态标志，新增 `test_teaching_regression.py` 覆盖坏输出、非法 avatar 回退一致性、取消/断连/重放幂等与跨 client 隔离、单次 LLM 用量对照及可选端口零副作用。
 
 课程已可通过 API 查询和选择，但不自动注册为普通 Agent Skill。
 RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；未绑定 Session 继续普通 Workspace 路径。
-**下一批是批次 11（并同步推进 Unity U3–U4）。** 后端完成错误/取消/断连/用量专项回归，Unity 侧并行推进 `nod` 有限动作安全边界与 WebSocket `avatar_control` 实时事件消费（按 `command_id` 去重与过期丢弃）；真实模型教学质量与 Unity 实机播放随联调分别验收。
+**下一批是批次 12（并与 Windows Unity Editor 实机编译/联调同步）。** 补齐可重复的 Windows 端到端教学演示脚本与联调交付文档，同步在 Unity Editor 验证编译、生成 `.meta` 与真机表情/动作联调。
 
 ## 一、课程体验与首版范围
 
@@ -239,8 +240,8 @@ Repository 只 flush，Service 提交/回滚并记录提交成功日志；主键
 | 8（已实现） | 呈现存储与教学成功事务 | models/、migrations/、repositories/、services/ | 每个 run_id 一份呈现和一次轮次递增，记录课程版本，校验状态版本，覆盖提交失败和取消 |
 | 9（已实现） | Avatar 事件、查询与 JSON 预览 | schemas/avatar.py、schemas/run_stream.py、services/run_event.py、services/run_execution.py、api/ | 字段、有效期限、持久补发、去重契约与无副作用预览 |
 | 10（已实现） | 客户端事件兼容与后端流式整合 | web/src/、server/app/services/ | 教学仅显示 reply、兼容 `avatar_control`、Windows 断连竞态修复、普通聊天不变；阶段 B |
-| 11（下一批） | 错误、取消、断连、用量专项回归 | tests/、必要 Service 小修复 | 完整终态、无重复计费/状态/动作、端口未启用无影响 |
-| 12 | Windows 端到端教学与 Unity 联调演示 | server/scripts/、server/docs/、avatar-unity/、中英文文档 | 多轮真实模型教学、Unity 实机表情播放、Usage/耗时与协议边界；阶段 C |
+| 11（已实现） | 错误、取消、断连、用量专项回归 | tests/test_teaching_regression.py、services/run_execution.py | 完整终态、回滚加固、无重复计费/状态/动作、端口未启用无影响 |
+| 12（下一批） | Windows 端到端教学与 Unity 联调演示 | server/scripts/、server/docs/、avatar-unity/、中英文文档 | 多轮真实模型教学脚本、Unity 实机编译与表情播放、Usage/耗时与协议边界；阶段 C |
 
 语音和独立情绪 Provider 不在批次 10–12 中实现；闭环完成后按 [研究计划](research_plan.md) 分批推进独立文本情绪模型（如 EmoBERTa 候选）与情感教学策略对照。
 批次 10 如有前后端变化，拆成可独立 Review 的子批次。

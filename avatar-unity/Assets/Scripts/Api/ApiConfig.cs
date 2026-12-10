@@ -19,12 +19,44 @@ namespace ResearchAvatarAgent.Api
         public const string AvatarSessionTeachingPathTemplate = "/api/v1/avatar/sessions/{session_id}/teaching";
         public const string AvatarChatPath = "/api/v1/avatar/chat";
         public const string AvatarPreviewPath = "/api/v1/avatar/preview";
+        public const string WorkspaceWebSocketPath = "/api/v1/ws";
 
         public const int DefaultTimeoutSeconds = 30;
 
         public static string BuildSessionTeachingPath(string sessionId)
         {
             return $"/api/v1/avatar/sessions/{System.Uri.EscapeDataString(sessionId)}/teaching";
+        }
+
+        public static string BuildWebSocketUrl(string serverBaseUrl, string clientId)
+        {
+            var baseUrl = string.IsNullOrWhiteSpace(serverBaseUrl)
+                ? DefaultServerBaseUrl
+                : serverBaseUrl.Trim().TrimEnd('/');
+
+            string wsBase;
+            if (baseUrl.StartsWith("https://", System.StringComparison.OrdinalIgnoreCase))
+            {
+                wsBase = "wss://" + baseUrl.Substring("https://".Length);
+            }
+            else if (baseUrl.StartsWith("http://", System.StringComparison.OrdinalIgnoreCase))
+            {
+                wsBase = "ws://" + baseUrl.Substring("http://".Length);
+            }
+            else if (baseUrl.StartsWith("wss://", System.StringComparison.OrdinalIgnoreCase) ||
+                     baseUrl.StartsWith("ws://", System.StringComparison.OrdinalIgnoreCase))
+            {
+                wsBase = baseUrl;
+            }
+            else
+            {
+                wsBase = "ws://" + baseUrl;
+            }
+
+            var normalizedClientId = string.IsNullOrWhiteSpace(clientId)
+                ? DefaultClientId
+                : clientId.Trim().ToLowerInvariant();
+            return $"{wsBase}{WorkspaceWebSocketPath}?client_id={System.Uri.EscapeDataString(normalizedClientId)}";
         }
     }
 }

@@ -50,28 +50,25 @@ committed.
 
 - Runtime loading supports local VRM 1.0 models.
 - A reusable component builds the initial classroom environment.
-- The Chat client connects to `POST /api/v1/unity/chat`.
+- Legacy `UnityChatClient` connects to `POST /api/v1/unity/chat` and remains intact.
 - The LLM configuration client loads provider presets and applies a selection.
 - Provider/model settings and chat/history panels already exist under `Assets/Scripts/UI/`.
-- The current ChatResponse uses `request_id`, `emotion` and `avatar`. The new
-  teaching API uses `run_id`, `avatar` and `fallback_reason`, and requires an
-  owned Native Session with a course binding and the `X-Client-ID` header.
-- No expression-weight driver, teaching client or executable Avatar event consumer
-  is implemented. Existing DTO fields alone do not animate the model.
+- New teaching client & presentation scripts (U1–U4) are implemented in C# under
+  `Assets/Scripts/Api/` and `Assets/Scripts/Avatar/` (pending Unity Editor compile,
+  `.meta` generation, and live playback acceptance):
+  - `TeachingContracts.cs` / `TeachingApiClient.cs`: `X-Client-ID` scope, idempotent Native Agent reuse, course listing/binding, `/api/v1/avatar/chat` and `/api/v1/avatar/preview`.
+  - `VrmExpressionController.cs` / `VrmActionController.cs` / `TeachingAvatarBridge.cs`: UniVRM 0.131.0 smoothed semantic expression weights, neutral reset, missing-channel fallback, and initial-pose-anchored bounded `nod` action.
+  - `TeachingStreamContracts.cs` / `AvatarControlEventConsumer.cs` / `TeachingRunWebSocketClient.cs`: native `ClientWebSocket` `/api/v1/ws` client with main-thread dispatch, `resume_run` pagination, `command_id` deduplication, and fail-closed `expires_at` action drop.
 
 ## Next Development Order
 
-1. Add teaching Client/DTOs, course discovery/binding and Native Agent/Session setup
-   against the existing APIs. Keep the legacy chat client compatible; changing
-   only its URL or keeping the arbitrary `unity-demo` Session ID is insufficient.
-2. Verify English-led kana text teaching and visible errors through `/api/v1/avatar/chat`.
-3. Map validated semantic controls to supported VRM expressions, with bounded
-   weights, smooth transitions, neutral reset and fallback for missing channels.
-4. Add limited nodding with initial local-pose coordinates, UniVRM update-order
-   checks and cancellation/destruction cleanup. Integrate the backend WebSocket
-   `avatar_control` contract (`command_id`, `issued_at`/`expires_at`,
-   `expired_action_policy=drop`) so replayed stale actions are not replayed.
-5. Add neutral/rule/LLM/adaptive presentation conditions for controlled research
+1. Open `avatar-unity/` in Windows Unity Editor (6000.3.15f1) to verify zero C#
+   compilation errors, generate `.meta` files for the new scripts, and bind
+   `TeachingAvatarBridge`, `VrmExpressionController`, `VrmActionController`, and
+   `TeachingRunWebSocketClient` in the demo scene.
+2. Verify English-led kana text teaching, VRM expression transitions, bounded `nod`,
+   and WebSocket `avatar_control` deduplication/expiry live against the local FastAPI server.
+3. Add neutral/rule/LLM/adaptive presentation conditions for controlled research
    evaluation. Speech/lip sync and independent affect providers follow the
    research plan.
 

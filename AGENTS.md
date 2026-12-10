@@ -17,7 +17,7 @@
 
 - 当前主线：以修士研究项目 **Avatar 虚拟教师**为核心——使用英语进行日语五十音文本教学，依据本地 `courses/` Markdown Skill 脚本引导对话，校验并持久化大模型表情参数，在 Windows 环境下与 Unity/VRM 客户端同步开发联调，并逐步推进情绪识别与教学表达策略对照实验。
 - [Avatar 计划](docs/zh/avatar_integration_plan.md) 是当前后端与 Unity 联调批次入口；[研究计划](docs/zh/research_plan.md) 维护研究问题、情感策略与评估设计；[Workspace 路线图](docs/zh/internship_agent_workspace_plan.md) 与 [Tool/MCP/Skill 计划](docs/zh/tool_mcp_skill_plan.md) 保留 Workspace 工程基线和验收边界。
-- 当前状态与优先顺序：后端批次 1–10（课程契约/发现、教学绑定、联合解析、HTTP/WS 桥接与守卫、呈现与轮次原子提交、`avatar_control` 事件与查询/预览、`web/` 事件兼容与 Windows 断连竞态修复）及 Unity U1–U2（教学 API Client/DTO 与 VRM 1.0 平滑表情驱动）已实现；接下来同步推进 **后端批次 11–12（异常/取消/断连/用量专项回归与联调演示）**与 **Unity U3–U4（`nod` 有限动作与 WS `avatar_control` 实时消费）**，随后进入**独立文本情绪模块（如 EmoBERTa 候选）+ 情感教学策略与多条件评测**。Google 真实账号联调继续后置。
+- 当前状态与优先顺序：后端批次 1–11（课程契约/发现、教学绑定、联合解析、HTTP/WS 桥接与守卫、呈现与轮次原子提交、`avatar_control` 事件与查询/预览、`web/` 事件兼容、Windows 断连竞态与回滚加固及错误/取消/断连/用量专项回归）及 Unity U1–U4（教学 API Client/DTO、VRM 1.0 平滑表情驱动、`nod` 有限动作与 WS `avatar_control` 实时去重/过期消费）均已实现；接下来推进 **后端批次 12（Windows 端到端教学演示脚本与联调手册）** 与 **Windows Unity Editor 实机编译/联调验收**，随后进入**独立文本情绪模块（如 EmoBERTa 候选）+ 情感教学策略与多条件评测**。Google 真实账号联调继续后置。
 - 主开发与验收环境为 **Windows**（`server/.venv/Scripts/python.exe` 并设置 `$env:PYTHONUTF8 = "1"`），允许 Unity 同步开发与实机验收，同时保留旧 `/unity/chat` 兼容性。语音模块继续只预留接口；独立情绪模块在基础联调闭环后再按研究计划分批接入。
 - 已有文本 RAG 与 Workspace 工具链维持回归可用；真实 Vault 调优、图片关系、OCR、Qdrant 与完整 Context Inspector 后置。
 - 文档区分已实现、限制和计划，不写具体日历日期、固定工期或易过时的提交号、测试数量。中英文项目文档保持一致。
