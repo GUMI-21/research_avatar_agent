@@ -54,8 +54,9 @@ committed.
 - The LLM configuration client loads provider presets and applies a selection.
 - Provider/model settings and chat/history panels already exist under `Assets/Scripts/UI/`.
 - New teaching client & presentation scripts (U1–U4) are implemented in C# under
-  `Assets/Scripts/Api/` and `Assets/Scripts/Avatar/` (pending Unity Editor compile,
-  `.meta` generation, and live playback acceptance):
+  `Assets/Scripts/Api/` and `Assets/Scripts/Avatar/` (Unity 6000.3.15f1 batchmode
+  compilation passed with 0 errors / 0 warnings and `.meta` files generated;
+  pending interactive Editor Play visual & live server acceptance):
   - `TeachingContracts.cs` / `TeachingApiClient.cs`: `X-Client-ID` scope, idempotent Native Agent reuse, course listing/binding, `/api/v1/avatar/chat` and `/api/v1/avatar/preview`.
   - `VrmExpressionController.cs` / `VrmActionController.cs` / `TeachingAvatarBridge.cs`: UniVRM 0.131.0 smoothed semantic expression weights, neutral reset, missing-channel fallback, and initial-pose-anchored bounded `nod` action.
   - `TeachingStreamContracts.cs` / `AvatarControlEventConsumer.cs` / `TeachingRunWebSocketClient.cs`: native `ClientWebSocket` `/api/v1/ws` client with main-thread dispatch, `resume_run` pagination, `command_id` deduplication, and fail-closed `expires_at` action drop.
