@@ -35,14 +35,15 @@ Implemented baseline:
 - Unity U1–U4 (implemented in C#, pending Windows Unity Editor compile and live acceptance): preserve legacy `UnityChatClient` compatibility while adding `TeachingContracts` / `TeachingApiClient` (`X-Client-ID`, idempotent Native Agent reuse, course discovery/binding, `/avatar/chat`, `/avatar/preview`), `VrmExpressionController` (UniVRM 0.131.0 smoothed weights, neutral reset and missing-channel fallback), `VrmActionController` (initial-pose-anchored bounded `nod` and safe `wave` fallback), `TeachingAvatarBridge`, and `TeachingStreamContracts` / `AvatarControlEventConsumer` / `TeachingRunWebSocketClient` (native `ClientWebSocket`, main-thread dispatch, `command_id` deduplication and fail-closed `expires_at` drop).
 - Failure/cancel/disconnect/Usage regression (batch 11): shield rollback against repeated cancellation and set terminal commit guard in `RunExecutionService`; add `test_teaching_regression.py` covering bad output, invalid-avatar fallback consistency, cancellation/disconnect/replay idempotency and cross-client isolation, single-call LLM Usage tracking, and unused optional port safety.
 - Windows end-to-end teaching demo and protocol handoff (batch 12): add `server/scripts/demo_teaching.py` (`--mode inprocess` offline 4-turn check including `invalid_avatar` fallback, and `--mode live` against a running server), `test_demo_teaching_script.py`, and the `Avatar Teaching API` / `avatar_control` reference section in `server/docs/api.md`.
+- Unity Phase 1 live polish: add the zero-setup bottom-left `Teaching Control` panel (`Teaching (HTTP)` / `Teaching (WS)` / `Legacy`, course binding, `Nod`/`Wave`/`Reset`/`Cancel`), send synced `X-Client-ID` from `LlmConfigClient`, add default relaxed standing pose with subtle idle breathing and `wave` preset in `VrmActionController`, and tune `ClassroomEnvironment` to a crisp 1.0x portrait framing with a scaled blackboard.
 
 Courses can be queried/selected through the API but are not automatically Agent Skills
 and are now injected for bound Session Runs. RunExecutionService/WebSocket select teaching
 from the binding; unbound WS Sessions retain the Workspace path, while HTTP teaching requires binding.
-**Backend stages A–C (batches 1–12) are complete.** Complete Windows Unity
-compile and live expression/action acceptance next, then advance the independent
-text emotion module (EmoBERTa candidate), affective teaching policy and
-multi-condition evaluation per the [research plan](research_plan.md).
+**Phase 1 (core engineering & 3D integration loop) is complete.** Subsequent work follows the four-phase roadmap:
+- **Phase 2 (active next)**: first **2A** (editable template teaching script demo + fixed expression policies `neutral` / `rule_based` / `joint_llm` completing a full lesson flow), then **2B** (independent text emotion module such as EmoBERTa candidate + decoupled `adaptive` teaching policy + four-condition automated evaluation).
+- **Phase 3 (planned)**: speech interaction (`SpeechRecognizer` ASR / `SpeechSynthesizer` TTS) plus Unity lip-sync and `listening` / `thinking` / `speaking` states.
+- **Phase 4 (planned)**: template course script authoring/validation/reload and experiment console integrated into the existing `web/` Personal Agent Workspace.
 
 ## 1. Experience and scope
 

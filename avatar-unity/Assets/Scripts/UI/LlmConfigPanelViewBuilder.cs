@@ -7,6 +7,7 @@ namespace ResearchAvatarAgent.UI
     [DefaultExecutionOrder(-90)]
     [RequireComponent(typeof(ChatPanelViewBuilder))]
     [RequireComponent(typeof(LlmConfigPanelController))]
+    [RequireComponent(typeof(TeachingPanelViewBuilder))]
     public sealed class LlmConfigPanelViewBuilder : MonoBehaviour
     {
         private void Awake()
@@ -82,6 +83,13 @@ namespace ResearchAvatarAgent.UI
                 apply,
                 status
             );
+
+            // [RequireComponent] only auto-adds when a script is first attached; ensure
+            // already-saved scenes (e.g. local AvatarDemo.unity) also spawn Teaching Control on Play.
+            if (GetComponent<TeachingPanelViewBuilder>() == null)
+            {
+                gameObject.AddComponent<TeachingPanelViewBuilder>();
+            }
         }
 
         private static void CreateLabel(

@@ -120,6 +120,22 @@ namespace ResearchAvatarAgent.Api
             }
         }
 
+        public void BindAvatarBridge(TeachingAvatarBridge bridge)
+        {
+            avatarBridge = bridge;
+        }
+
+        /// <summary>
+        /// Clears tracked active Run resume state (activeRunId and lastSequence).
+        /// Call when intentionally abandoning a disconnected Run before starting a new turn so
+        /// autoResumeOnReconnect does not replay stale frames alongside the new message.
+        /// </summary>
+        public void ClearActiveRunState()
+        {
+            activeRunId = null;
+            lastSequence = 0;
+        }
+
         public async Task ConnectAsync()
         {
             if (isDestroyed || isConnecting || IsConnected)

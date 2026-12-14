@@ -6,10 +6,9 @@
 Workspace（`web/`）同步作为统一的教学监控、研究配置、调试与评估入口；日常功能作为次线按需补充，兼顾求职项目展示。
 后端与 Unity 联调细节见 [Avatar 计划](avatar_integration_plan.md)，Workspace 基线见 [路线图](internship_agent_workspace_plan.md)。
 
-- 已实现：本地课程发现、Native Session 绑定、脚本版本固定、教学上下文、同次 LLM 回复/表情解析、HTTP/WS 共用 Run 与会话守卫、呈现记录与轮次进度单事务原子提交（`teaching_presentations`）、持久 `avatar_control` 事件（含 `command_id` 与有效期）、呈现查询及无副作用 `/avatar/preview`。
-- 未实现：Workspace 教学事件兼容与研究配置/调试界面、Unity 新教学链接入与 VRM 表情/动作播放、独立文本情绪模块与情感教学策略对照、固定材料评测与实验导出。
-- Unity 已有 VRM 加载、教室、模型设置与聊天 UI，但仍调用旧 `/unity/chat`，现已开启 Windows 实机同步联调。
-- ASR、TTS、独立 EmotionAnalyzer 已有协议接口；真实模型教学质量、Unity 实机表现与参与者研究均待验收。
+- 第一阶段已实现：后端批次 1–12（课程发现、Native Session 绑定、脚本版本固定、教学上下文、同次 LLM 回复/表情解析、HTTP/WS 共用 Run 与守卫、单事务原子提交、`avatar_control` 持久事件与查询/预览、`web/` 事件兼容与演示脚本）及 Unity 实机联调闭环（新教学 HTTP/WS 客户端、UniVRM 1.0 平滑表情、自然放松默认站姿+呼吸+`nod`/`wave`、1.0x 半身教室构图与一键 Play 联调面板）。
+- 后续分阶段推进：第二阶段先落地可修改模板教学脚本与固定规则情感策略（`neutral`/`rule_based`/`joint_llm`）跑通完整一节课，再接入独立文本情绪模块（EmoBERTa 候选）与 `adaptive` 策略及四组条件自动化评测；第三阶段接入语音互动（ASR/TTS 与口型状态）；第四阶段在现有 `web/` Workspace 中完善模板脚本编辑与实验控制台。
+- ASR、TTS、独立 EmotionAnalyzer 目前仅具协议接口；真实云模型多轮教学质量、多条件对照实验与正式参与者研究均待后续阶段验收。
 
 ## 建议收敛的研究问题
 

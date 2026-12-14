@@ -28,10 +28,14 @@ Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研�
 - Unity U1–U4（代码已实现，待 Windows Unity Editor 编译与实机验收）：保留旧 `UnityChatClient` 兼容，新增 `TeachingContracts` / `TeachingApiClient`（`X-Client-ID`、幂等复用 Native Agent、课程发现/绑定、`/avatar/chat` 与 `/avatar/preview`）、`VrmExpressionController`（UniVRM 0.131.0 平滑表情权重过渡、到期回中性与缺失通道回退）、`VrmActionController`（基于初始局部姿态的有界 `nod` 点头与 `wave` 安全回退）、`TeachingAvatarBridge` 及 `TeachingStreamContracts` / `AvatarControlEventConsumer` / `TeachingRunWebSocketClient`（原生 `ClientWebSocket`、主线程分发、`command_id` 去重与 `expires_at` 过期丢弃）。
 - 错误/取消/断连/用量专项回归（批次 11）：加固 `RunExecutionService` 取消回滚防二次取消与终态标志，新增 `test_teaching_regression.py` 覆盖坏输出、非法 avatar 回退一致性、取消/断连/重放幂等与跨 client 隔离、单次 LLM 用量对照及可选端口零副作用。
 - Windows 端到端教学演示与协议交付（批次 12）：新增 `server/scripts/demo_teaching.py`（支持 `--mode inprocess` 离线 4 轮复现含 `invalid_avatar` 降级与 `--mode live` 真实模型联调）及 `test_demo_teaching_script.py`，并在 `server/docs/api.md` 补全 `Avatar Teaching API` 与 WS `avatar_control` 协议文档。
+- Unity 第一阶段联调收口：新增左下 `Teaching Control` 零配置一键 Play 面板（支持 `Teaching (HTTP)` / `Teaching (WS)` / `Legacy` 切换、课节绑定、`Nod`/`Wave`/`Reset`/`Cancel` 按钮）、修复 `LlmConfigClient` 统一发送 `X-Client-ID`、升级 `VrmActionController` 自然放松默认站姿+呼吸微动+`wave` 挥手、以及 `ClassroomEnvironment` 1.0x 原生清晰半身教室构图与黑板缩放。
 
 课程已可通过 API 查询和选择，但不自动注册为普通 Agent Skill。
 RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；未绑定 Session 继续普通 Workspace 路径。
-**后端阶段 A–C（批次 1–12）已全部完成。** 接下来完成 Windows Unity 编译与实机表情/动作联调验收，随后按 [研究计划](research_plan.md) 推进独立文本情绪模块（EmoBERTa 候选）、情感教学策略与多条件对照评测。
+**第一阶段（基础工程与 3D 联调闭环）已全部完成。** 后续按四阶段蓝图推进：
+- **第二阶段（当前推进）**：先做 **2A（可修改模板教学脚本 Demo + 固定规则情感策略 `neutral`/`rule_based`/`joint_llm` 跑通完整一节课）**，再做 **2B（接入独立文本情绪模块如 EmoBERTa 候选 + 解耦 `adaptive` 情感教学策略 + 四组条件自动化评测）**。
+- **第三阶段（后续）**：接入已预留的语音模块（ASR/TTS）与 Unity 口型同步、`listening`/`thinking`/`speaking` 状态。
+- **第四阶段（后续）**：在现有 `web/` Workspace 中完善模板教学脚本在线编写/校验/热刷新与实验控制台。
 
 ## 一、课程体验与首版范围
 

@@ -6,10 +6,9 @@ Master's research is primary: develop and integrate the backend and Unity/VRM cl
 Workspace (`web/`) serves as the unified frontend for teaching monitoring, research configuration, debugging and evaluation. Everyday features follow actual user needs as a secondary job-portfolio track.
 See the [Avatar plan](avatar_integration_plan.md) and [Workspace roadmap](internship_agent_workspace_plan.md).
 
-- Implemented: local course discovery, Native Session binding, pinned script versions, teaching context, joint reply/expression parsing, shared HTTP/WS Runs and Session guards, atomic turn-success commits with `teaching_presentations` and progress increments, durable `avatar_control` events (with `command_id` and expiry), presentation lookup and side-effect-free `/avatar/preview`.
-- Not implemented: Workspace teaching-event compatibility and research debugging/configuration UI, Unity teaching integration and VRM expression/action playback, independent text emotion module and affective teaching policy comparisons, fixed-material evaluation and experiment exports.
-- Unity already has VRM loading, a classroom, model settings and chat UI, still calling legacy `/unity/chat`; synchronized Windows live integration is now active.
-- ASR, TTS and independent EmotionAnalyzer have protocol interfaces. Live-model teaching quality, Unity presentation and participant studies remain to be validated.
+- Phase 1 implemented: backend batches 1–12 (course discovery, Native Session binding, pinned script versions, teaching context, joint reply/expression parsing, shared HTTP/WS Runs and guards, atomic turn commits, durable `avatar_control` events, presentation lookup/preview, `web/` event compatibility and demo script) plus the Windows Unity integration loop (teaching HTTP/WS clients, UniVRM 1.0 smoothed expressions, default relaxed standing pose with subtle breathing and `nod`/`wave` presets, 1.0x portrait classroom framing, and zero-setup Play panel).
+- Upcoming phased plan: Phase 2 delivers an editable template teaching script and fixed expression policies (`neutral` / `rule_based` / `joint_llm`) completing a full lesson flow, followed by an independent text emotion module (EmoBERTa candidate), decoupled `adaptive` policy, and four-condition automated evaluation; Phase 3 introduces speech interaction (ASR/TTS, lip-sync, and avatar speaking/listening states); Phase 4 integrates template script authoring and experiment controls into the existing `web/` Workspace.
+- ASR, TTS and independent EmotionAnalyzer currently have protocol interfaces only; live cloud-model teaching quality, controlled policy comparisons and formal participant studies remain upcoming validation work.
 
 ## Proposed focused research question
 

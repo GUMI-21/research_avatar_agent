@@ -10,6 +10,28 @@ namespace ResearchAvatarAgent.Scene
         [SerializeField]
         private Camera sceneCamera;
 
+        [Header("Camera Framing (1.0x Native Portrait)")]
+        [SerializeField]
+        [Tooltip("Camera world position; placed 5.0m in front of the avatar (z=0.8) to avoid podium distortion.")]
+        private Vector3 cameraPosition = new Vector3(0f, 1.52f, -4.2f);
+
+        [SerializeField]
+        [Tooltip("Camera look-at target centering the avatar's upper body and head above the podium.")]
+        private Vector3 cameraLookTarget = new Vector3(0f, 1.32f, 0.8f);
+
+        [SerializeField, Range(10f, 60f)]
+        [Tooltip("Vertical FOV (~17.2 deg gives ~1.51m visible height at the avatar plane at 1.0x Game scale).")]
+        private float cameraFieldOfView = 17.2f;
+
+        [Header("Blackboard Framing")]
+        [SerializeField]
+        [Tooltip("Blackboard center on the z=2.4 back wall so its bottom aligns neatly with the podium top.")]
+        private Vector3 blackboardPosition = new Vector3(0f, 1.66f, 2.4f);
+
+        [SerializeField]
+        [Tooltip("Blackboard scale sized for the 17.2 deg portrait shot with clean wall margins around all edges.")]
+        private Vector3 blackboardScale = new Vector3(2.5f, 1.05f, 0.08f);
+
         private Transform environmentRoot;
 
         private void Start()
@@ -53,8 +75,8 @@ namespace ResearchAvatarAgent.Scene
             );
             CreateBox(
                 "Blackboard",
-                new Vector3(0f, 2.25f, 2.4f),
-                new Vector3(4.8f, 2.2f, 0.12f),
+                blackboardPosition,
+                blackboardScale,
                 new Color(0.05f, 0.20f, 0.16f)
             );
             CreateBox(
@@ -97,10 +119,10 @@ namespace ResearchAvatarAgent.Scene
                 return;
             }
 
-            sceneCamera.transform.position = new Vector3(0f, 1.65f, -5.5f);
-            // Frame the avatar's upper body, podium, and blackboard in one view.
-            sceneCamera.transform.LookAt(new Vector3(0f, 1.35f, 0.8f));
-            sceneCamera.fieldOfView = 42f;
+            // Frame the avatar's upper body above the podium and the scaled blackboard cleanly at 1.0x scale.
+            sceneCamera.transform.position = cameraPosition;
+            sceneCamera.transform.LookAt(cameraLookTarget);
+            sceneCamera.fieldOfView = Mathf.Clamp(cameraFieldOfView, 10f, 60f);
             sceneCamera.backgroundColor = new Color(0.78f, 0.84f, 0.88f);
         }
 

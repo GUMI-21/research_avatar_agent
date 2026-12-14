@@ -58,11 +58,66 @@ namespace ResearchAvatarAgent.Avatar
         private int previewDurationMs = 1500;
 
         public string ActiveSessionId => sessionId;
+        public string SelectedCourseId => courseId;
+        public string SelectedLessonId => lessonId;
         public TeachingChatResponse LastChatResponse { get; private set; }
         public AvatarControlPayloadDto LastPreviewPayload { get; private set; }
 
         public event Action<TeachingChatResponse> OnTeachingReplyReceived;
         public event Action<AvatarControlPayloadDto> OnAvatarPreviewReceived;
+
+        /// <summary>
+        /// Allows zero-config UI controllers (e.g. TeachingPanelController) to wire scene
+        /// dependencies at runtime without manual Inspector drag-and-drop.
+        /// </summary>
+        public void BindDependencies(
+            TeachingApiClient apiClient,
+            VrmExpressionController expression,
+            VrmActionController action = null
+        )
+        {
+            if (apiClient != null)
+            {
+                teachingApiClient = apiClient;
+            }
+
+            expressionController = expression;
+            actionController = action;
+        }
+
+        /// <summary>
+        /// Updates the target course/lesson selection. Clears the bound session ID by default
+        /// because the backend rejects switching lessons on an already-bound Session (HTTP 409).
+        /// </summary>
+        public void SetLessonSelection(
+            string targetCourseId,
+            string targetLessonId,
+            bool clearSession = true
+        )
+        {
+            courseId = string.IsNullOrWhiteSpace(targetCourseId) ? string.Empty : targetCourseId.Trim();
+            lessonId = string.IsNullOrWhiteSpace(targetLessonId) ? string.Empty : targetLessonId.Trim();
+            if (clearSession)
+            {
+                sessionId = string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// Immediately resets expression weights to neutral and head nod pose to rest.
+        /// </summary>
+        public void ResetAvatarImmediate()
+        {
+            if (expressionController != null)
+            {
+                expressionController.ResetToNeutralImmediate();
+            }
+
+            if (actionController != null)
+            {
+                actionController.ResetToInitialPoseImmediate();
+            }
+        }
 
         private void Awake()
         {
@@ -304,11 +359,6 @@ namespace ResearchAvatarAgent.Avatar
             if (teachingApiClient == null)
             {
                 throw new InvalidOperationException("TeachingApiClient reference is not assigned.");
-            }
-
-            if (expressionController == null)
-            {
-                throw new InvalidOperationException("VrmExpressionController reference is not assigned.");
             }
         }
     }
