@@ -11,9 +11,9 @@ import yaml
 from pydantic import ValidationError
 
 from app.core.settings import CourseSettings, SERVER_ROOT, Settings
-from app.schemas.teaching import CourseSelection
+from app.schemas.teaching import CourseSelection, LessonTemplate
 from app.services.courses import (
-    CourseCatalog, CourseCatalogError, CourseSelectionNotFoundError,
+    CourseCatalog, CourseCatalogError, CourseDefinition, CourseSelectionNotFoundError,
 )
 from app.services.skills import SkillCatalog
 
@@ -46,6 +46,19 @@ class CourseCatalogTest(unittest.TestCase):
         self.assertEqual(course.instruction_language, "en")
         self.assertEqual(course.target_language, "ja")
         self.assertEqual(course.lesson_ids, ("hiragana-vowels", "hiragana-rows", "katakana-review"))
+        self.assertEqual(
+            tuple(tpl.lesson_id for tpl in course.lesson_templates),
+            ("hiragana-vowels", "hiragana-rows", "katakana-review"),
+        )
+        vowels = course.lesson_template("hiragana-vowels")
+        self.assertEqual(vowels.title, "Hiragana Vowels (あ い う え お)")
+        self.assertEqual(vowels.stages, ("intro", "demo", "practice", "feedback", "review"))
+        self.assertEqual(vowels.items, ("あ (a)", "い (i)", "う (u)", "え (e)", "お (o)"))
+        self.assertEqual(vowels.max_hints_per_item, 2)
+        self.assertEqual(vowels.completion_turns_target, 6)
+        self.assertEqual(course.lesson_template("katakana-review").stages, ("intro", "practice", "feedback", "review"))
+        with self.assertRaises(CourseSelectionNotFoundError):
+            course.lesson_template("unknown-lesson")
         self.assertIn("## Teaching behavior", course.instructions)
         self.assertEqual(course.version_hash, hashlib.sha256((root / course.id / "SKILL.md").read_bytes()).hexdigest())
         with self.assertRaises(FrozenInstanceError):
@@ -102,6 +115,99 @@ class CourseCatalogTest(unittest.TestCase):
                 catalog.refresh()
             self.assertEqual(catalog.list(), first)
             self.assertIsNone(catalog.get("bad-course"))
+
+    def test_legacy_courses_without_lesson_templates_get_safe_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_course(
+                root,
+                metadata={"lesson_ids": ["hiragana-vowels", "hiragana-rows"]},
+                body="## hiragana-vowels\nあ\n## hiragana-rows\nか\n",
+            )
+            course = CourseCatalog((root,)).resolve(CourseSelection())
+
+            self.assertEqual(
+                course.lesson_templates,
+                (
+                    LessonTemplate(lesson_id="hiragana-vowels", title="hiragana-vowels"),
+                    LessonTemplate(lesson_id="hiragana-rows", title="hiragana-rows"),
+                ),
+            )
+            manual = CourseDefinition(
+                "gojuon-en", "Kana", "Desc", ("hiragana-vowels",), "## hiragana-vowels\nあ", "a" * 64,
+            )
+            self.assertEqual(
+                manual.lesson_template("hiragana-vowels"),
+                LessonTemplate(lesson_id="hiragana-vowels", title="hiragana-vowels"),
+            )
+
+    def test_partial_lesson_templates_preserve_lesson_order_and_fill_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_course(
+                root,
+                metadata={
+                    "lesson_ids": ["hiragana-vowels", "hiragana-rows"],
+                    "lesson_templates": {
+                        "hiragana-rows": {
+                            "title": "Rows Only",
+                            "stages": ["intro", "practice"],
+                            "items": ["k-row"],
+                            "max_hints_per_item": 1,
+                            "completion_turns_target": 4,
+                        },
+                    },
+                },
+                body="## hiragana-vowels\nあ\n## hiragana-rows\nか\n",
+            )
+            course = CourseCatalog((root,)).resolve(CourseSelection())
+            self.assertEqual(
+                tuple(tpl.lesson_id for tpl in course.lesson_templates),
+                ("hiragana-vowels", "hiragana-rows"),
+            )
+            self.assertEqual(course.lesson_template("hiragana-vowels").title, "hiragana-vowels")
+            self.assertEqual(course.lesson_template("hiragana-rows").title, "Rows Only")
+            self.assertEqual(course.lesson_template("hiragana-rows").items, ("k-row",))
+
+    def test_template_entry_omitting_title_falls_back_to_lesson_id(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_course(
+                root,
+                metadata={"lesson_templates": {"hiragana-vowels": {"items": ["あ (a)"]}}},
+            )
+            tpl = CourseCatalog((root,)).resolve(CourseSelection()).lesson_template("hiragana-vowels")
+            self.assertEqual(tpl.title, "hiragana-vowels")
+            self.assertEqual(tpl.items, ("あ (a)",))
+
+    def test_invalid_lesson_templates_fail_refresh_atomically(self) -> None:
+        invalid_templates = (
+            None,
+            {},
+            True,
+            ["hiragana-vowels"],
+            "hiragana-vowels",
+            {"unknown-lesson": {"title": "Unknown"}},
+            {"hiragana-vowels": "not-a-mapping"},
+            {"hiragana-vowels": {"title": None}},
+            {"hiragana-vowels": {"title": "   "}},
+            {"hiragana-vowels": {"lesson_id": "other-lesson", "title": "Mismatch"}},
+            {"hiragana-vowels": {"title": "Bad Extra", "unexpected": True}},
+            {"hiragana-vowels": {"title": "Dup Stage", "stages": ["intro", "intro"]}},
+            {"hiragana-vowels": {"title": "Blank Item", "items": [" "]}},
+            {"hiragana-vowels": {"title": "Bool Hint", "max_hints_per_item": True}},
+            {"hiragana-vowels": {"title": "Zero Target", "completion_turns_target": 0}},
+        )
+        for bad in invalid_templates:
+            with self.subTest(lesson_templates=bad), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                write_course(root)
+                catalog = CourseCatalog((root,))
+                previous = catalog.list()
+                write_course(root, metadata={"lesson_templates": bad})
+                with self.assertRaises(CourseCatalogError):
+                    catalog.refresh()
+                self.assertEqual(catalog.list(), previous)
 
     def test_rejects_invalid_languages_lesson_lists_and_ids(self) -> None:
         for metadata in (

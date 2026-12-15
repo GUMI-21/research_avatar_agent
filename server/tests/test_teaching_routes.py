@@ -60,15 +60,24 @@ class TeachingRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         course = response.json()["courses"][0]
         self.assertEqual(set(course), {
-            "id", "name", "description", "lesson_ids", "version_hash",
+            "id", "name", "description", "lesson_ids", "lesson_templates", "version_hash",
             "instruction_language", "target_language",
         })
         self.assertEqual(course["id"], "gojuon-en")
         self.assertIn("hiragana-vowels", course["lesson_ids"])
+        self.assertEqual(
+            [tpl["lesson_id"] for tpl in course["lesson_templates"]],
+            ["hiragana-vowels", "hiragana-rows", "katakana-review"],
+        )
+        self.assertEqual(
+            course["lesson_templates"][0]["items"],
+            ["あ (a)", "い (i)", "う (u)", "え (e)", "お (o)"],
+        )
         self.assertEqual((course["instruction_language"], course["target_language"]), ("en", "ja"))
         self.assertEqual(course["version_hash"], sha256(
             (self.course_root / "gojuon-en" / "SKILL.md").read_bytes()
         ).hexdigest())
+        self.assertNotIn("## Teaching behavior", response.text)
         self.assertNotIn(str(self.course_root), response.text)
         self.app.state.course_catalog = CourseCatalog(())
         self.assertEqual((await self.client.get("/api/v1/avatar/courses")).json(), {"courses": []})

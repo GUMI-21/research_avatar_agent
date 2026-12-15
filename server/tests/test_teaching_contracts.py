@@ -4,11 +4,19 @@ import re
 import unittest
 from pathlib import Path
 
+from typing import get_args
+
 from pydantic import ValidationError
 
 from app.schemas.avatar import AvatarControl
 from app.schemas.chat import AvatarCommand, EmotionLabel
-from app.schemas.teaching import CourseSelection, TeachingTurn
+from app.schemas.teaching import (
+    CourseSelection,
+    ExpressionPolicyMode,
+    LessonTemplate,
+    TeachingStage,
+    TeachingTurn,
+)
 from app.services.skills import SkillCatalog
 
 
@@ -119,6 +127,60 @@ class TeachingContractsTest(unittest.TestCase):
         assert example is not None
         turn = TeachingTurn.model_validate_json(example.group(1))
         self.assertIn("い is i", turn.reply)
+
+    def test_lesson_template_and_policy_contracts_enforce_strict_bounds(self) -> None:
+        self.assertEqual(
+            set(get_args(ExpressionPolicyMode)),
+            {"joint_llm", "neutral", "rule_based", "adaptive"},
+        )
+        self.assertEqual(
+            get_args(TeachingStage),
+            ("intro", "demo", "practice", "feedback", "review"),
+        )
+
+        default_tpl = LessonTemplate(lesson_id="hiragana-vowels", title="  Hiragana Vowels  ")
+        self.assertEqual(default_tpl.title, "Hiragana Vowels")
+        self.assertEqual(default_tpl.stages, ("intro", "demo", "practice", "feedback", "review"))
+        self.assertEqual(default_tpl.items, ())
+        self.assertEqual(default_tpl.max_hints_per_item, 2)
+        self.assertEqual(default_tpl.completion_turns_target, 6)
+
+        custom_tpl = LessonTemplate.model_validate({
+            "lesson_id": "hiragana-vowels",
+            "title": "Vowels",
+            "stages": ["intro", "practice", "review"],
+            "items": [" あ (a) ", "い (i)"],
+            "max_hints_per_item": 0,
+            "completion_turns_target": 12,
+        })
+        self.assertEqual(custom_tpl.items, ("あ (a)", "い (i)"))
+
+        invalid_payloads = (
+            {"lesson_id": "hiragana-vowels", "title": "OK", "unknown_field": 1},
+            {"lesson_id": "../bad", "title": "OK"},
+            {"lesson_id": "hiragana-vowels", "title": "   "},
+            {"lesson_id": "hiragana-vowels", "title": "x" * 121},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "stages": []},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "stages": "intro"},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "stages": ["intro", "intro"]},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "stages": ["intro", "exam"]},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "items": "あ (a)"},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "items": ["   "]},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "items": [123]},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "items": ["x" * 81]},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "items": ["a"] * 51},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "max_hints_per_item": True},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "max_hints_per_item": -1},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "max_hints_per_item": 11},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "max_hints_per_item": "2"},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "completion_turns_target": False},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "completion_turns_target": 0},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "completion_turns_target": 51},
+            {"lesson_id": "hiragana-vowels", "title": "OK", "completion_turns_target": 6.5},
+        )
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload), self.assertRaises(ValidationError):
+                LessonTemplate.model_validate(payload)
 
 
 if __name__ == "__main__":

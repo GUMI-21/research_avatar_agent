@@ -9,6 +9,64 @@ metadata:
     - hiragana-vowels
     - hiragana-rows
     - katakana-review
+  lesson_templates:
+    hiragana-vowels:
+      title: "Hiragana Vowels (あ い う え お)"
+      stages:
+        - intro
+        - demo
+        - practice
+        - feedback
+        - review
+      items:
+        - "あ (a)"
+        - "い (i)"
+        - "う (u)"
+        - "え (e)"
+        - "お (o)"
+      max_hints_per_item: 2
+      completion_turns_target: 6
+    hiragana-rows:
+      title: "Hiragana Rows Practice"
+      stages:
+        - intro
+        - demo
+        - practice
+        - feedback
+        - review
+      items:
+        - "k-row (か き く け こ)"
+        - "s-row (さ し す せ そ)"
+        - "t-row (た ち つ て と)"
+        - "n-row (な に ぬ ね の)"
+        - "h-row (は ひ ふ へ ほ)"
+        - "m-row (ま み む め も)"
+        - "y-row (や ゆ よ)"
+        - "r-row (ら り る れ ろ)"
+        - "w-row (わ を)"
+        - "final-n (ん)"
+      max_hints_per_item: 2
+      completion_turns_target: 10
+    katakana-review:
+      title: "Katakana Pairing Review"
+      stages:
+        - intro
+        - practice
+        - feedback
+        - review
+      items:
+        - "vowels (ア イ ウ エ オ)"
+        - "k-row (カ キ ク ケ コ)"
+        - "s-row (サ シ ス セ ソ)"
+        - "t-row (タ チ ツ テ ト)"
+        - "n-row (ナ ニ ヌ ネ ノ)"
+        - "h-row (ハ ヒ フ ヘ ホ)"
+        - "m-row (マ ミ ム メ モ)"
+        - "y-row (ヤ ユ ヨ)"
+        - "r-row (ラ リ ル レ ロ)"
+        - "w-row & final-n (ワ ヲ ン)"
+      max_hints_per_item: 2
+      completion_turns_target: 8
   applicable_scenarios:
     - Beginner kana recognition and romaji recall
     - Guided text-only practice with an avatar tutor

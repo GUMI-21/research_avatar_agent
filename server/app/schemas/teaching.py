@@ -9,6 +9,59 @@ from app.schemas.avatar import AvatarControl, avatar_command_id
 
 _COURSE_ID = r"^[a-z][a-z0-9_-]{0,63}$"
 
+ExpressionPolicyMode = Literal["joint_llm", "neutral", "rule_based", "adaptive"]
+TeachingStage = Literal["intro", "demo", "practice", "feedback", "review"]
+DEFAULT_TEACHING_STAGES: tuple[TeachingStage, ...] = (
+    "intro", "demo", "practice", "feedback", "review",
+)
+
+
+class LessonTemplate(BaseModel):
+    """Structured, editable per-lesson teaching template parsed from course metadata."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    lesson_id: str = Field(pattern=_COURSE_ID)
+    title: str = Field(min_length=1, max_length=120)
+    stages: tuple[TeachingStage, ...] = Field(
+        default=DEFAULT_TEACHING_STAGES, min_length=1, max_length=10,
+    )
+    items: tuple[str, ...] = Field(default=(), max_length=50)
+    # strict=True 禁止 bool 或字符串隐式转为整型配置值。
+    max_hints_per_item: int = Field(default=2, ge=0, le=10, strict=True)
+    # 仅作模板参考轮次节奏，不替代服务端显式进度推进与完成判定。
+    completion_turns_target: int = Field(default=6, ge=1, le=50, strict=True)
+
+    @field_validator("stages", mode="before")
+    @classmethod
+    def require_stage_sequence(cls, value: object) -> object:
+        # 拒绝单个字符串或映射被隐式迭代成字符序列。
+        if not isinstance(value, (list, tuple)):
+            raise ValueError("Lesson template stages must be a sequence")
+        return value
+
+    @field_validator("stages")
+    @classmethod
+    def require_unique_stages(cls, value: tuple[TeachingStage, ...]) -> tuple[TeachingStage, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("Lesson template stages must not contain duplicates")
+        return value
+
+    @field_validator("items", mode="before")
+    @classmethod
+    def validate_items(cls, value: object) -> tuple[str, ...]:
+        if not isinstance(value, (list, tuple)):
+            raise ValueError("Lesson template items must be a sequence of strings")
+        normalized: list[str] = []
+        for entry in value:
+            if not isinstance(entry, str):
+                raise ValueError("Lesson template item must be a string")
+            cleaned = entry.strip()
+            if not 1 <= len(cleaned) <= 80:
+                raise ValueError("Lesson template item must be 1..80 non-blank characters")
+            normalized.append(cleaned)
+        return tuple(normalized)
+
 
 class CourseSelection(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -27,6 +80,8 @@ class CourseRead(BaseModel):
     name: str
     description: str
     lesson_ids: tuple[str, ...]
+    # 仅暴露结构化课节模板摘要，不泄露 Markdown 脚本正文或磁盘路径。
+    lesson_templates: tuple[LessonTemplate, ...] = ()
     version_hash: str
     instruction_language: Literal["en"]
     target_language: Literal["ja"]
