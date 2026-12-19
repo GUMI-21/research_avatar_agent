@@ -71,6 +71,8 @@ class CourseSelection(BaseModel):
     lesson_id: str = Field(default="hiragana-vowels", pattern=_COURSE_ID)
     instruction_language: Literal["en"] = "en"
     target_language: Literal["ja"] = "ja"
+    # 旧客户端省略该字段时默认走 joint_llm，保持完全向后兼容。
+    expression_policy: ExpressionPolicyMode = "joint_llm"
 
 
 class CourseRead(BaseModel):
@@ -96,6 +98,10 @@ class TeachingSessionRead(CourseSelection):
 
     session_id: str
     course_version: str
+    current_stage: TeachingStage = "intro"
+    current_item_index: int = 0
+    consecutive_errors: int = 0
+    lesson_completed: bool = False
     completed_turns: int
     state_version: int
     created_at: datetime
@@ -142,6 +148,8 @@ class TeachingPresentationRead(BaseModel):
     schema_version: Literal[1]
     avatar: AvatarControl
     fallback_reason: Literal["invalid_avatar"] | None
+    expression_policy: ExpressionPolicyMode = "joint_llm"
+    policy_reason: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

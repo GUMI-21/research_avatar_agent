@@ -12,9 +12,10 @@ from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.adapters.agent import RuntimeRequest
 from app.api.router import api_router
 from app.core.database import Base, Database
-from app.models import MessageRecord, RunRecord, TeachingPresentationRecord
+from app.models import MessageRecord, RunRecord, TeachingPresentationRecord, TeachingSessionRecord
 from app.repositories import AgentRepository, SessionRepository, TeachingRepository
 from app.schemas.avatar import AvatarControl, AvatarControlPayload, DEFAULT_AVATAR_CONTROL_TTL_MS
 from app.schemas.teaching import CourseSelection
@@ -182,6 +183,55 @@ class TeachingRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.app.state.course_catalog = CourseCatalog(())
         self.assertEqual((await self.client.put(self.path, json={})).status_code, 404)
         self.assertEqual((await self.client.get(self.path)).json(), original.json())
+
+    async def test_expression_policy_binding_idempotency_conflict_and_adaptive_guard(self) -> None:
+        # Unimplemented adaptive policy must fail closed with 409 without creating a binding.
+        adaptive = await self.client.put(self.path, json={"expression_policy": "adaptive"})
+        self.assertEqual(adaptive.status_code, 409)
+        self.assertIn("Adaptive expression policy", adaptive.json()["detail"])
+        self.assertEqual((await self.client.get(self.path)).status_code, 404)
+
+        async with self.database.session() as session:
+            base_conv = await SessionRepository(session).get("client-a", self.session_id)
+            assert base_conv is not None
+            native_agent_id = base_conv.agent_id
+
+        for policy in ("rule_based", "neutral"):
+            async with self.database.session() as session:
+                conv = await SessionRepository(session).create("client-a", native_agent_id)
+                await session.commit()
+                session_id = conv.id
+            path = f"/api/v1/avatar/sessions/{session_id}/teaching"
+            bound = await self.client.put(path, json={"expression_policy": policy})
+            self.assertEqual(bound.status_code, 200)
+            body = bound.json()
+            self.assertEqual(body["expression_policy"], policy)
+            self.assertEqual(body["current_stage"], "intro")
+            self.assertEqual(body["current_item_index"], 0)
+            self.assertEqual(body["consecutive_errors"], 0)
+            self.assertFalse(body["lesson_completed"])
+            # Same policy rebind is idempotent; switching policy conflicts with 409.
+            self.assertEqual((await self.client.put(path, json={"expression_policy": policy})).json(), body)
+            conflict = await self.client.put(path, json={"expression_policy": "joint_llm"})
+            self.assertEqual(conflict.status_code, 409)
+
+        # Even if a legacy/dirty DB row carries expression_policy='adaptive', prepare_with_state fails closed before LLM billing.
+        async with self.database.session() as session:
+            dirty_conv = await SessionRepository(session).create("client-a", native_agent_id)
+            course = self.catalog.get("gojuon-en")
+            assert course is not None
+            session.add(TeachingSessionRecord(
+                session_id=dirty_conv.id, client_id="client-a", course_id="gojuon-en",
+                lesson_id="hiragana-vowels", course_version=course.version_hash,
+                expression_policy="adaptive",
+            ))
+            await session.commit()
+            request = RuntimeRequest(
+                client_id="client-a", session_id=dirty_conv.id, agent_id=native_agent_id,
+                run_id="run-dirty", message="hi", system_prompt="Teach.",
+            )
+            with self.assertRaisesRegex(TeachingBindingConflictError, "Adaptive expression policy is not enabled yet"):
+                await TeachingService(session, self.catalog).prepare_with_state(request)
 
     async def test_service_rolls_back_commit_failure(self) -> None:
         async with self.database.session() as session:

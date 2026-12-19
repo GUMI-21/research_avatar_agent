@@ -8,7 +8,13 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, select
 
-from app.models import AgentRecord, SessionRecord, TeachingSessionRecord
+from app.models import (
+    AgentRecord,
+    RunRecord,
+    SessionRecord,
+    TeachingPresentationRecord,
+    TeachingSessionRecord,
+)
 
 
 class TeachingMigrationTest(unittest.TestCase):
@@ -19,7 +25,7 @@ class TeachingMigrationTest(unittest.TestCase):
             config = Config(str(server / "alembic.ini"))
             config.set_main_option("script_location", str(server / "migrations"))
             config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{path}")
-            command.upgrade(config, "20260919_20")
+            command.upgrade(config, "20261020_22")
             engine = create_engine(f"sqlite:///{path}")
             try:
                 with engine.begin() as connection:
@@ -29,6 +35,23 @@ class TeachingMigrationTest(unittest.TestCase):
                     connection.execute(SessionRecord.__table__.insert().values(
                         id="conversation", client_id="client-a", agent_id="teacher"
                     ))
+                    connection.execute(RunRecord.__table__.insert().values(
+                        id="run-legacy", client_id="client-a", session_id="conversation",
+                        agent_id="teacher", runtime="native", status="completed",
+                    ))
+                    # Insert pre-20261215_23 rows to verify upgrade backfills server defaults safely.
+                    connection.exec_driver_sql(
+                        "INSERT INTO teaching_session_states "
+                        "(session_id,client_id,course_id,lesson_id,course_version,created_at,updated_at) "
+                        "VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+                        ("conversation", "client-a", "gojuon-en", "hiragana-vowels", "a" * 64),
+                    )
+                    connection.exec_driver_sql(
+                        "INSERT INTO teaching_presentations "
+                        "(run_id,client_id,course_id,lesson_id,course_version,schema_version,avatar,fallback_reason) "
+                        "VALUES (?,?,?,?,?,?,?,?)",
+                        ("run-legacy", "client-a", "gojuon-en", "hiragana-vowels", "a" * 64, 1, "{}", None),
+                    )
                 command.upgrade(config, "head")
                 command.check(config)
                 inspector = inspect(engine)
@@ -40,17 +63,26 @@ class TeachingMigrationTest(unittest.TestCase):
                     inspector.get_pk_constraint("teaching_session_states")["constrained_columns"],
                     ["session_id"],
                 )
-                with engine.begin() as connection:
-                    # Raw SQL verifies database defaults, not just Python ORM defaults.
-                    connection.exec_driver_sql(
-                        "INSERT INTO teaching_session_states "
-                        "(session_id,client_id,course_id,lesson_id,course_version,created_at,updated_at) "
-                        "VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
-                        ("conversation", "client-a", "gojuon-en", "hiragana-vowels", "a" * 64),
-                    )
+                with engine.connect() as connection:
                     row = connection.execute(select(TeachingSessionRecord.__table__)).mappings().one()
                     self.assertEqual(row["completed_turns"], 0)
                     self.assertEqual(row["state_version"], 1)
+                    self.assertEqual(row["expression_policy"], "joint_llm")
+                    self.assertEqual(row["current_stage"], "intro")
+                    self.assertEqual(row["current_item_index"], 0)
+                    self.assertEqual(row["consecutive_errors"], 0)
+                    self.assertEqual(row["lesson_completed"], False)
+                    presentation = connection.execute(select(TeachingPresentationRecord.__table__)).mappings().one()
+                    self.assertEqual(presentation["expression_policy"], "joint_llm")
+                    self.assertIsNone(presentation["policy_reason"])
+
+                command.downgrade(config, "20261020_22")
+                session_cols = {col["name"] for col in inspect(engine).get_columns("teaching_session_states")}
+                self.assertNotIn("expression_policy", session_cols)
+                self.assertNotIn("current_stage", session_cols)
+                pres_cols = {col["name"] for col in inspect(engine).get_columns("teaching_presentations")}
+                self.assertNotIn("policy_reason", pres_cols)
+
                 command.downgrade(config, "20261020_21")
                 self.assertNotIn("teaching_presentations", inspect(engine).get_table_names())
                 with engine.connect() as connection:

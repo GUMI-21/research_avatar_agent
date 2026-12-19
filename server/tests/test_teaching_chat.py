@@ -172,6 +172,8 @@ class TeachingChatHTTPTest(unittest.TestCase):
             "schema_version": 1,
             "avatar": result["avatar"],
             "fallback_reason": None,
+            "expression_policy": "joint_llm",
+            "policy_reason": None,
         })
         self.assertNotIn("client_id", fetched.json())
         self.assertEqual(
