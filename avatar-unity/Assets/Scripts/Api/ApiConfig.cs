@@ -21,7 +21,9 @@ namespace ResearchAvatarAgent.Api
         public const string AvatarPreviewPath = "/api/v1/avatar/preview";
         public const string WorkspaceWebSocketPath = "/api/v1/ws";
 
-        public const int DefaultTimeoutSeconds = 30;
+        // Keep client HTTP timeout above backend llm.timeout_seconds (30s) so Unity cleanly
+        // receives server-side 504 Gateway Timeout responses instead of aborting prematurely.
+        public const int DefaultTimeoutSeconds = 45;
 
         public static string BuildSessionTeachingPath(string sessionId)
         {

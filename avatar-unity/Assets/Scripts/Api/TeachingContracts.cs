@@ -67,6 +67,41 @@ namespace ResearchAvatarAgent.Api
         }
     }
 
+    public static class ExpressionPolicyModes
+    {
+        public const string JointLlm = "joint_llm";
+        public const string Neutral = "neutral";
+        public const string RuleBased = "rule_based";
+
+        /// <summary>
+        /// Normalizes policy identifiers to a supported Phase 2A mode so JsonUtility
+        /// never serializes blank strings that would fail backend Pydantic validation.
+        /// </summary>
+        public static string Normalize(string policy, string fallback = JointLlm)
+        {
+            if (string.IsNullOrWhiteSpace(policy))
+            {
+                return fallback;
+            }
+
+            var normalized = policy.Trim().ToLowerInvariant();
+            return normalized == JointLlm || normalized == Neutral || normalized == RuleBased
+                ? normalized
+                : fallback;
+        }
+    }
+
+    [Serializable]
+    public sealed class LessonTemplateDto
+    {
+        public string lesson_id;
+        public string title;
+        public string[] stages;
+        public string[] items;
+        public int max_hints_per_item;
+        public int completion_turns_target;
+    }
+
     [Serializable]
     public sealed class CourseSelectionRequest
     {
@@ -74,6 +109,7 @@ namespace ResearchAvatarAgent.Api
         public string lesson_id;
         public string instruction_language = "en";
         public string target_language = "ja";
+        public string expression_policy = ExpressionPolicyModes.JointLlm;
 
         public CourseSelectionRequest()
         {
@@ -83,7 +119,8 @@ namespace ResearchAvatarAgent.Api
             string courseId,
             string lessonId,
             string instructionLanguage = "en",
-            string targetLanguage = "ja"
+            string targetLanguage = "ja",
+            string expressionPolicy = ExpressionPolicyModes.JointLlm
         )
         {
             course_id = courseId;
@@ -94,6 +131,20 @@ namespace ResearchAvatarAgent.Api
             target_language = string.IsNullOrWhiteSpace(targetLanguage)
                 ? "ja"
                 : targetLanguage.Trim();
+            expression_policy = ExpressionPolicyModes.Normalize(expressionPolicy);
+        }
+    }
+
+    // Minimal payload used when callers select only expression_policy and let the
+    // server apply its default course_id/lesson_id without emitting blank strings.
+    [Serializable]
+    internal sealed class PolicyOnlySelectionRequest
+    {
+        public string expression_policy;
+
+        public PolicyOnlySelectionRequest(string expressionPolicy)
+        {
+            expression_policy = ExpressionPolicyModes.Normalize(expressionPolicy);
         }
     }
 
@@ -104,6 +155,7 @@ namespace ResearchAvatarAgent.Api
         public string name;
         public string description;
         public string[] lesson_ids;
+        public LessonTemplateDto[] lesson_templates;
         public string version_hash;
         public string instruction_language;
         public string target_language;
@@ -123,11 +175,22 @@ namespace ResearchAvatarAgent.Api
         public string lesson_id;
         public string instruction_language;
         public string target_language;
+        public string expression_policy;
         public string course_version;
+        public string current_stage;
+        public int current_item_index;
+        public int consecutive_errors;
+        public bool lesson_completed;
         public int completed_turns;
         public int state_version;
         public string created_at;
         public string updated_at;
+
+        public string NormalizedExpressionPolicy =>
+            ExpressionPolicyModes.Normalize(expression_policy);
+
+        public string NormalizedStage =>
+            string.IsNullOrWhiteSpace(current_stage) ? "intro" : current_stage.Trim();
     }
 
     [Serializable]
@@ -152,11 +215,16 @@ namespace ResearchAvatarAgent.Api
         public string reply;
         public AvatarControlDto avatar;
         public string fallback_reason;
+        public string expression_policy;
+        public string policy_reason;
 
         public bool HasFallback => !string.IsNullOrWhiteSpace(fallback_reason);
 
         public string NormalizedFallbackReason =>
             string.IsNullOrWhiteSpace(fallback_reason) ? null : fallback_reason;
+
+        public string NormalizedPolicyReason =>
+            string.IsNullOrWhiteSpace(policy_reason) ? null : policy_reason;
     }
 
     // Minimal workspace bootstrap contracts for creating an owned Native Session

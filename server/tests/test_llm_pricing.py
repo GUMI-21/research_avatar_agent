@@ -43,6 +43,32 @@ class LLMPriceTest(unittest.TestCase):
 
         self.assertIsNone(cost)
 
+    def test_current_catalog_models_have_expected_estimated_rates(self) -> None:
+        cases = (
+            ("openai", "gpt-6-luna", Decimal("0.600000")),
+            ("openai", "gpt-6.1-terra", Decimal("6.000000")),
+            ("openai", "gpt-6.2-sol", Decimal("12.000000")),
+            ("openai", "gpt-6.3-astra", Decimal("48.000000")),
+            ("gemini", "gemini-3.8-flash", Decimal("9.000000")),
+            ("gemini", "gemini-4-hydrogen", Decimal("9.000000")),
+            ("gemini", "gemini-3.5-flash-lite", Decimal("2.800000")),
+            ("gemini", "gemini-4-neon", Decimal("18.000000")),
+            ("gemini", "gemini-4-carbon", Decimal("24.000000")),
+            ("deepseek", "deepseek-flash", Decimal("0.420000")),
+            ("deepseek", "deepseek-v4-pro", Decimal("5.280000")),
+        )
+        for provider, model, expected in cases:
+            with self.subTest(provider=provider, model=model):
+                cost = estimate_cost_usd(
+                    provider,
+                    model,
+                    input_tokens=1_000_000,
+                    output_tokens=1_000_000,
+                    cache_read_tokens=None,
+                    cache_write_tokens=None,
+                )
+                self.assertEqual(cost, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -150,12 +150,13 @@ class LLMRuntime(LLMClient):
             elapsed_ms = int((perf_counter() - started_at) * 1000)
             log.warning(
                 "LLM request failed request_id={} provider={} model={} "
-                "elapsed_ms={} error_type={}",
+                "elapsed_ms={} error_type={} status_code={}",
                 request.request_id,
                 config.provider.value,
                 config.model,
                 elapsed_ms,
                 type(error).__name__,
+                getattr(error, "status_code", None),
             )
             raise
 
@@ -186,12 +187,13 @@ class LLMRuntime(LLMClient):
         except LLMError as error:
             log.warning(
                 "LLM stream failed request_id={} provider={} model={} "
-                "elapsed_ms={} error_type={}",
+                "elapsed_ms={} error_type={} status_code={}",
                 request.request_id,
                 config.provider.value,
                 config.model,
                 int((perf_counter() - started_at) * 1000),
                 type(error).__name__,
+                getattr(error, "status_code", None),
             )
             raise
         log.info(

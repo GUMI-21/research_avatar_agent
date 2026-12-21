@@ -36,6 +36,10 @@ namespace ResearchAvatarAgent.Avatar
         private string lessonId = string.Empty;
 
         [SerializeField]
+        [Tooltip("Expression policy condition: rule_based (default), joint_llm, or neutral.")]
+        private string expressionPolicy = ExpressionPolicyModes.RuleBased;
+
+        [SerializeField]
         private string defaultAgentName = "Kana Teacher";
 
         [SerializeField]
@@ -60,6 +64,10 @@ namespace ResearchAvatarAgent.Avatar
         public string ActiveSessionId => sessionId;
         public string SelectedCourseId => courseId;
         public string SelectedLessonId => lessonId;
+        public string SelectedExpressionPolicy =>
+            ExpressionPolicyModes.Normalize(expressionPolicy, ExpressionPolicyModes.RuleBased);
+        public TeachingSessionResponse LastTeachingSession { get; private set; }
+        public string LastPolicyReason { get; private set; }
         public TeachingChatResponse LastChatResponse { get; private set; }
         public AvatarControlPayloadDto LastPreviewPayload { get; private set; }
 
@@ -100,6 +108,24 @@ namespace ResearchAvatarAgent.Avatar
             if (clearSession)
             {
                 sessionId = string.Empty;
+                LastTeachingSession = null;
+                LastPolicyReason = null;
+            }
+        }
+
+        /// <summary>
+        /// Updates the expression policy condition (rule_based / joint_llm / neutral).
+        /// Clears the cached session ID by default because the backend forbids switching
+        /// expression_policy on an already-bound Session (HTTP 409).
+        /// </summary>
+        public void SetExpressionPolicy(string policy, bool clearSession = true)
+        {
+            expressionPolicy = ExpressionPolicyModes.Normalize(policy, ExpressionPolicyModes.RuleBased);
+            if (clearSession)
+            {
+                sessionId = string.Empty;
+                LastTeachingSession = null;
+                LastPolicyReason = null;
             }
         }
 
@@ -209,14 +235,44 @@ namespace ResearchAvatarAgent.Avatar
                 sessionId = session.id;
             }
 
-            CourseSelectionRequest selection = null;
-            if (!string.IsNullOrWhiteSpace(courseId) || !string.IsNullOrWhiteSpace(lessonId))
-            {
-                selection = new CourseSelectionRequest(courseId, lessonId);
-            }
+            // Always forward the selected expression policy; TeachingApiClient safely omits
+            // blank course/lesson IDs so server defaults apply when not explicitly chosen.
+            var selection = new CourseSelectionRequest(
+                courseId,
+                lessonId,
+                expressionPolicy: SelectedExpressionPolicy
+            );
 
             var bound = await teachingApiClient.BindTeachingAsync(sessionId, selection);
-            return this == null ? null : bound;
+            if (this == null)
+            {
+                return null;
+            }
+
+            LastTeachingSession = bound;
+            return bound;
+        }
+
+        /// <summary>
+        /// Refreshes the latest server-maintained lesson progress (stage, item index, error streak,
+        /// completion) for the active Session. Guards against teardown and mid-flight session swaps.
+        /// </summary>
+        public async Task<TeachingSessionResponse> RefreshTeachingStateAsync()
+        {
+            if (teachingApiClient == null || string.IsNullOrWhiteSpace(sessionId))
+            {
+                return null;
+            }
+
+            var targetSessionId = sessionId;
+            var latest = await teachingApiClient.GetTeachingAsync(targetSessionId);
+            if (this == null || !string.Equals(sessionId, targetSessionId, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            LastTeachingSession = latest;
+            return latest;
         }
 
         /// <summary>
@@ -242,6 +298,7 @@ namespace ResearchAvatarAgent.Avatar
             }
 
             LastChatResponse = response;
+            LastPolicyReason = response.NormalizedPolicyReason;
             ApplyAvatarControl(response.avatar);
 
             OnTeachingReplyReceived?.Invoke(response);

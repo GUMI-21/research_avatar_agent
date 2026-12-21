@@ -176,6 +176,25 @@ class LLMRuntimeConfigurationTest(unittest.TestCase):
         )
         self.assertEqual(settings.llm.default_provider, LLMProvider.MOCK)
         self.assertFalse(settings.demo.enabled)
+        catalog_map = {item.provider: item for item in LLM_PROVIDER_CATALOG.providers}
+        self.assertEqual(
+            [item.model for item in catalog_map[LLMProvider.OPENAI].models],
+            ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"],
+        )
+        self.assertEqual(
+            [(item.model, item.display_name) for item in catalog_map[LLMProvider.GEMINI].models],
+            [
+                ("gemini-3.8-flash", "Gemini 3.8 Flash (Free Tier)"),
+                ("gemini-4-hydrogen", "Gemini 4 Hydrogen (Free Tier)"),
+                ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Free Tier)"),
+                ("gemini-4-neon", "Gemini 4 Neon (Paid)"),
+                ("gemini-4-carbon", "Gemini 4 Carbon (Paid)"),
+            ],
+        )
+        self.assertEqual(
+            [item.model for item in catalog_map[LLMProvider.DEEPSEEK].models],
+            ["deepseek-flash", "deepseek-v4-pro"],
+        )
         catalog = {item.provider: item for item in LLM_PROVIDER_CATALOG.providers}
         for provider in (
             LLMProvider.OPENAI,

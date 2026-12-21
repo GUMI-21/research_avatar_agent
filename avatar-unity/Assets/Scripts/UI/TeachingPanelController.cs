@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using ResearchAvatarAgent.Api;
 using ResearchAvatarAgent.Avatar;
 using TMPro;
+using UniVRM10;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -31,14 +32,24 @@ namespace ResearchAvatarAgent.UI
         {
             public readonly string CourseId;
             public readonly string LessonId;
+            public readonly string Title;
+            public readonly string[] Items;
 
-            public LessonOption(string courseId, string lessonId)
+            public LessonOption(
+                string courseId,
+                string lessonId,
+                string title = null,
+                string[] items = null
+            )
             {
                 CourseId = courseId;
                 LessonId = lessonId;
+                Title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+                Items = items ?? Array.Empty<string>();
             }
 
-            public string DisplayLabel => $"{CourseId} / {LessonId}";
+            public string DisplayLabel =>
+                string.IsNullOrWhiteSpace(Title) ? $"{CourseId} / {LessonId}" : Title;
         }
 
         private static readonly string[] ModeLabels =
@@ -48,8 +59,25 @@ namespace ResearchAvatarAgent.UI
             "Legacy (/unity/chat)",
         };
 
+        private static readonly string[] PolicyLabels =
+        {
+            "Rule-Based",
+            "Joint LLM",
+            "Neutral",
+        };
+
+        private static readonly string[] PolicyValues =
+        {
+            ExpressionPolicyModes.RuleBased,
+            ExpressionPolicyModes.JointLlm,
+            ExpressionPolicyModes.Neutral,
+        };
+
         [SerializeField]
         private TMP_Dropdown modeDropdown;
+
+        [SerializeField]
+        private TMP_Dropdown policyDropdown;
 
         [SerializeField]
         private TMP_Dropdown lessonDropdown;
@@ -79,12 +107,20 @@ namespace ResearchAvatarAgent.UI
         private TeachingAvatarBridge avatarBridge;
         private TeachingRunWebSocketClient wsClient;
         private VrmAvatarLoader sceneAvatarLoader;
+        private VrmAvatarLoader subscribedAvatarLoader;
         private VrmExpressionController expressionController;
         private VrmActionController actionController;
 
         private ChatMode activeMode = ChatMode.TeachingHttp;
+        private int activePolicyIndex;
         private LessonOption selectedLesson = new(DefaultCourseId, DefaultLessonId);
+        private TeachingSessionResponse latestSessionState;
+        private int progressRefreshGeneration;
         private string boundLessonLabel = "unbound";
+        private AvatarControlDto lastAvatarControl;
+        private string lastAvatarFallback;
+        private string lastAvatarDropped;
+        private string lastPolicyReason;
         private string lastPresentationSummary = "neutral / idle (0.00, 0ms, fb=none)";
         private string statusNote = "Ready";
         private bool isOperationBusy;
@@ -102,10 +138,12 @@ namespace ResearchAvatarAgent.UI
             Button reset,
             Button cancel,
             TMP_Text status,
-            Button wave = null
+            Button wave = null,
+            TMP_Dropdown policy = null
         )
         {
             modeDropdown = mode;
+            policyDropdown = policy;
             lessonDropdown = lesson;
             bindButton = bind;
             previewButton = preview;
@@ -241,6 +279,7 @@ namespace ResearchAvatarAgent.UI
                         return;
                     }
 
+                    latestSessionState = bound;
                     boundLessonLabel = $"{bound.course_id}/{bound.lesson_id}";
                 }
 
@@ -252,12 +291,14 @@ namespace ResearchAvatarAgent.UI
 
                 // Append plain text reply only; never mix avatar control JSON into chat history.
                 chatPanel?.AppendMessage("Teacher", response.reply);
-                lastPresentationSummary = FormatControlSummary(
+                RecordPresentation(
                     response.avatar,
                     response.NormalizedFallbackReason,
-                    droppedReason: null
+                    droppedReason: null,
+                    policyReason: response.NormalizedPolicyReason
                 );
                 statusNote = $"HTTP turn completed ({ShortId(response.run_id)}).";
+                _ = RefreshProgressQuietlyAsync(avatarBridge.ActiveSessionId);
             }
             catch (Exception error)
             {
@@ -308,6 +349,7 @@ namespace ResearchAvatarAgent.UI
                         return;
                     }
 
+                    latestSessionState = bound;
                     boundLessonLabel = $"{bound.course_id}/{bound.lesson_id}";
                 }
 
@@ -357,18 +399,42 @@ namespace ResearchAvatarAgent.UI
                 2 => ChatMode.LegacyUnityChat,
                 _ => ChatMode.TeachingHttp,
             };
-            statusNote = $"Switched mode to {ModeLabels[(int)activeMode]}.";
+            statusNote = activeMode == ChatMode.LegacyUnityChat
+                ? "Legacy mode (/unity/chat); Policy/Lesson disabled."
+                : $"Switched mode to {ModeLabels[(int)activeMode]}.";
+            RefreshUiState();
+        }
+
+        private void OnPolicyChanged(int index)
+        {
+            if (isOperationBusy || isWsRunActive || index < 0 || index >= PolicyValues.Length)
+            {
+                return;
+            }
+
+            activePolicyIndex = index;
+            progressRefreshGeneration++;
+            wsClient?.ClearActiveRunState();
+            // Backend forbids switching expression_policy on an already-bound Session (HTTP 409),
+            // so clear cached session state to allocate a fresh Native Session on Bind/Send.
+            avatarBridge?.SetExpressionPolicy(PolicyValues[activePolicyIndex], clearSession: true);
+            latestSessionState = null;
+            boundLessonLabel = "unbound";
+            lastPolicyReason = null;
+            statusNote = $"Policy set to {PolicyLabels[activePolicyIndex]}. Click Bind or send.";
             RefreshUiState();
         }
 
         private void OnLessonChanged(int index)
         {
-            if (index < 0 || index >= lessonOptions.Count)
+            if (isOperationBusy || isWsRunActive || index < 0 || index >= lessonOptions.Count)
             {
                 return;
             }
 
             selectedLesson = lessonOptions[index];
+            progressRefreshGeneration++;
+            wsClient?.ClearActiveRunState();
             // Backend rejects changing lessons on an already-bound Session (HTTP 409),
             // so clear the cached session ID to allocate a fresh Native Session on Bind/Send.
             avatarBridge.SetLessonSelection(
@@ -376,27 +442,32 @@ namespace ResearchAvatarAgent.UI
                 selectedLesson.LessonId,
                 clearSession: true
             );
+            latestSessionState = null;
             boundLessonLabel = "unbound";
+            lastPolicyReason = null;
             statusNote = $"Selected {selectedLesson.DisplayLabel}. Click Bind or send.";
             RefreshUiState();
         }
 
         private async void OnBindClicked()
         {
-            if (isOperationBusy || isWsRunActive)
+            if (isOperationBusy || isWsRunActive || activeMode == ChatMode.LegacyUnityChat)
             {
                 return;
             }
 
             isOperationBusy = true;
+            progressRefreshGeneration++;
+            wsClient?.ClearActiveRunState();
             chatPanel?.SetBusy(true);
-            statusNote = $"Binding {selectedLesson.DisplayLabel}...";
+            statusNote = $"Binding {selectedLesson.LessonId} ({PolicyLabels[activePolicyIndex]})...";
             RefreshUiState();
 
             try
             {
                 TryBindSceneAvatar();
                 // Always start a clean Native Session on explicit Bind to avoid 409 conflict.
+                avatarBridge.SetExpressionPolicy(PolicyValues[activePolicyIndex], clearSession: false);
                 avatarBridge.SetLessonSelection(
                     selectedLesson.CourseId,
                     selectedLesson.LessonId,
@@ -408,8 +479,10 @@ namespace ResearchAvatarAgent.UI
                     return;
                 }
 
+                latestSessionState = state;
                 boundLessonLabel = $"{state.course_id}/{state.lesson_id}";
-                statusNote = $"Bound session {ShortId(state.session_id)} (turns={state.completed_turns}).";
+                lastPolicyReason = null;
+                statusNote = $"Bound {ShortId(state.session_id)} ({state.NormalizedExpressionPolicy}, {state.NormalizedStage}).";
             }
             catch (Exception error)
             {
@@ -474,10 +547,11 @@ namespace ResearchAvatarAgent.UI
                     return;
                 }
 
-                lastPresentationSummary = FormatControlSummary(
+                RecordPresentation(
                     payload.avatar,
                     payload.NormalizedFallbackReason,
-                    droppedReason: null
+                    droppedReason: null,
+                    policyReason: "preview"
                 );
                 statusNote = $"Preview {label} played ({ShortId(payload.command_id)}).";
             }
@@ -506,6 +580,10 @@ namespace ResearchAvatarAgent.UI
         {
             TryBindSceneAvatar();
             avatarBridge?.ResetAvatarImmediate();
+            lastAvatarControl = null;
+            lastAvatarFallback = null;
+            lastAvatarDropped = null;
+            lastPolicyReason = null;
             lastPresentationSummary = "neutral / idle (0.00, 0ms, reset)";
             statusNote = "Avatar reset to neutral & relaxed pose.";
             RefreshUiState();
@@ -548,10 +626,11 @@ namespace ResearchAvatarAgent.UI
 
             // TeachingRunWebSocketClient already forwards accepted dispatches to TeachingAvatarBridge;
             // here we only mirror the audited control state into the status box.
-            lastPresentationSummary = FormatControlSummary(
+            RecordPresentation(
                 dispatch.ResolvedControl,
                 dispatch.FallbackReason,
-                dispatch.ActionDroppedReason
+                dispatch.ActionDroppedReason,
+                policyReason: null
             );
             RefreshUiState();
         }
@@ -611,7 +690,21 @@ namespace ResearchAvatarAgent.UI
             }
             else
             {
+                if (!string.IsNullOrWhiteSpace(frame.PolicyReason))
+                {
+                    RecordPresentation(
+                        lastAvatarControl,
+                        lastAvatarFallback,
+                        lastAvatarDropped,
+                        frame.PolicyReason
+                    );
+                }
+
                 statusNote = $"WS run finished ({frame.DurationMs} ms).";
+                var completedSessionId = avatarBridge?.ActiveSessionId;
+                FinishWsRunBusyState();
+                _ = RefreshProgressQuietlyAsync(completedSessionId);
+                return;
             }
 
             FinishWsRunBusyState();
@@ -671,6 +764,11 @@ namespace ResearchAvatarAgent.UI
                 sceneAvatarLoader = FindFirstObjectByType<VrmAvatarLoader>();
             }
 
+            if (listenersRegistered)
+            {
+                SubscribeToAvatarLoader();
+            }
+
             if (sceneAvatarLoader != null)
             {
                 if (expressionController == null)
@@ -708,6 +806,18 @@ namespace ResearchAvatarAgent.UI
             modeDropdown.SetValueWithoutNotify((int)activeMode);
         }
 
+        private void PopulatePolicyDropdown()
+        {
+            if (policyDropdown == null)
+            {
+                return;
+            }
+
+            policyDropdown.ClearOptions();
+            policyDropdown.AddOptions(new List<string>(PolicyLabels));
+            policyDropdown.SetValueWithoutNotify(activePolicyIndex);
+        }
+
         private void PopulateLessons(CourseReadDto[] courses)
         {
             lessonOptions.Clear();
@@ -726,7 +836,14 @@ namespace ResearchAvatarAgent.UI
                         var lesson = course.lesson_ids[j];
                         if (!string.IsNullOrWhiteSpace(lesson))
                         {
-                            lessonOptions.Add(new LessonOption(course.id.Trim(), lesson.Trim()));
+                            var normalizedLessonId = lesson.Trim();
+                            var template = FindLessonTemplate(course.lesson_templates, normalizedLessonId);
+                            lessonOptions.Add(new LessonOption(
+                                course.id.Trim(),
+                                normalizedLessonId,
+                                template?.title,
+                                template?.items
+                            ));
                         }
                     }
                 }
@@ -758,19 +875,25 @@ namespace ResearchAvatarAgent.UI
         private void RefreshUiState()
         {
             var canEditControls = !isOperationBusy && !isWsRunActive;
+            var isTeachingMode = activeMode != ChatMode.LegacyUnityChat;
             if (modeDropdown != null)
             {
                 modeDropdown.interactable = canEditControls;
             }
 
+            if (policyDropdown != null)
+            {
+                policyDropdown.interactable = canEditControls && isTeachingMode;
+            }
+
             if (lessonDropdown != null)
             {
-                lessonDropdown.interactable = canEditControls && lessonOptions.Count > 0;
+                lessonDropdown.interactable = canEditControls && isTeachingMode && lessonOptions.Count > 0;
             }
 
             if (bindButton != null)
             {
-                bindButton.interactable = canEditControls;
+                bindButton.interactable = canEditControls && isTeachingMode;
             }
 
             if (previewButton != null)
@@ -808,10 +931,14 @@ namespace ResearchAvatarAgent.UI
             var sessionShort = avatarBridge != null && !string.IsNullOrWhiteSpace(avatarBridge.ActiveSessionId)
                 ? ShortId(avatarBridge.ActiveSessionId)
                 : "none";
+            var policyLabel = activeMode == ChatMode.LegacyUnityChat
+                ? "legacy"
+                : (latestSessionState != null ? latestSessionState.NormalizedExpressionPolicy : PolicyValues[activePolicyIndex]);
 
             statusText.SetText(
-                $"Mode: {ModeLabels[(int)activeMode]} | WS: {wsState} | VRM: {vrmState}\n" +
-                $"Bound: {boundLessonLabel} | Sess: {sessionShort}\n" +
+                $"Mode: {ModeLabels[(int)activeMode]} | Policy: {policyLabel}\n" +
+                $"Bound: {boundLessonLabel} ({sessionShort}) | WS: {wsState} | VRM: {vrmState}\n" +
+                $"{FormatProgressLine()}\n" +
                 $"Avatar: {lastPresentationSummary}\n" +
                 $"{statusNote}"
             );
@@ -881,7 +1008,9 @@ namespace ResearchAvatarAgent.UI
 
             isUiBound = true;
             PopulateModeDropdown();
+            PopulatePolicyDropdown();
             PopulateLessons(null);
+            avatarBridge?.SetExpressionPolicy(PolicyValues[activePolicyIndex], clearSession: false);
             avatarBridge?.SetLessonSelection(
                 selectedLesson.CourseId,
                 selectedLesson.LessonId,
@@ -899,6 +1028,7 @@ namespace ResearchAvatarAgent.UI
 
             listenersRegistered = true;
             modeDropdown.onValueChanged.AddListener(OnModeChanged);
+            policyDropdown?.onValueChanged.AddListener(OnPolicyChanged);
             lessonDropdown.onValueChanged.AddListener(OnLessonChanged);
             bindButton.onClick.AddListener(OnBindClicked);
             previewButton.onClick.AddListener(OnPreviewClicked);
@@ -918,6 +1048,8 @@ namespace ResearchAvatarAgent.UI
                 wsClient.OnErrorReceived += HandleWsError;
                 wsClient.OnConnectionStateChanged += HandleWsConnectionStateChanged;
             }
+
+            SubscribeToAvatarLoader();
         }
 
         private void UnregisterListeners()
@@ -929,6 +1061,7 @@ namespace ResearchAvatarAgent.UI
 
             listenersRegistered = false;
             modeDropdown?.onValueChanged.RemoveListener(OnModeChanged);
+            policyDropdown?.onValueChanged.RemoveListener(OnPolicyChanged);
             lessonDropdown?.onValueChanged.RemoveListener(OnLessonChanged);
             bindButton?.onClick.RemoveListener(OnBindClicked);
             previewButton?.onClick.RemoveListener(OnPreviewClicked);
@@ -948,6 +1081,172 @@ namespace ResearchAvatarAgent.UI
                 wsClient.OnErrorReceived -= HandleWsError;
                 wsClient.OnConnectionStateChanged -= HandleWsConnectionStateChanged;
             }
+
+            UnsubscribeFromAvatarLoader();
+        }
+
+        private void SubscribeToAvatarLoader()
+        {
+            if (sceneAvatarLoader == null)
+            {
+                sceneAvatarLoader = FindFirstObjectByType<VrmAvatarLoader>();
+            }
+
+            if (sceneAvatarLoader == null || subscribedAvatarLoader == sceneAvatarLoader)
+            {
+                return;
+            }
+
+            UnsubscribeFromAvatarLoader();
+            sceneAvatarLoader.AvatarLoaded += HandleAvatarLoaded;
+            subscribedAvatarLoader = sceneAvatarLoader;
+        }
+
+        private void UnsubscribeFromAvatarLoader()
+        {
+            if (subscribedAvatarLoader == null)
+            {
+                return;
+            }
+
+            subscribedAvatarLoader.AvatarLoaded -= HandleAvatarLoaded;
+            subscribedAvatarLoader = null;
+        }
+
+        private void HandleAvatarLoaded(Vrm10Instance instance)
+        {
+            if (this == null || isDestroyed)
+            {
+                return;
+            }
+
+            // Re-bind expression/action controllers immediately and flip status from VRM: loading to ready.
+            TryBindSceneAvatar();
+            RefreshUiState();
+        }
+
+        private async Task RefreshProgressQuietlyAsync(string expectedSessionId)
+        {
+            if (avatarBridge == null || string.IsNullOrWhiteSpace(expectedSessionId))
+            {
+                return;
+            }
+
+            // Monotonic generation + session ID check prevents stale responses from
+            // overwriting a newer turn or a freshly switched lesson/policy session.
+            var generation = ++progressRefreshGeneration;
+            try
+            {
+                var latest = await avatarBridge.RefreshTeachingStateAsync();
+                if (this == null || isDestroyed || generation != progressRefreshGeneration || latest == null)
+                {
+                    return;
+                }
+
+                if (!string.Equals(avatarBridge.ActiveSessionId, expectedSessionId, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                latestSessionState = latest;
+                RefreshUiState();
+            }
+            catch (Exception error)
+            {
+                // Progress refresh is best-effort telemetry and must never fail or lock chat.
+                if (this != null && !isDestroyed)
+                {
+                    Debug.LogWarning($"TeachingPanelController: progress refresh skipped: {error.Message}", this);
+                }
+            }
+        }
+
+        private void RecordPresentation(
+            AvatarControlDto control,
+            string fallbackReason,
+            string droppedReason,
+            string policyReason
+        )
+        {
+            lastAvatarControl = control;
+            lastAvatarFallback = fallbackReason;
+            lastAvatarDropped = droppedReason;
+            lastPolicyReason = string.IsNullOrWhiteSpace(policyReason) ? null : policyReason.Trim();
+            lastPresentationSummary = FormatControlSummary(
+                control,
+                fallbackReason,
+                droppedReason,
+                lastPolicyReason
+            );
+        }
+
+        private string FormatProgressLine()
+        {
+            if (activeMode == ChatMode.LegacyUnityChat)
+            {
+                return "Progress: legacy mode (/unity/chat)";
+            }
+
+            if (latestSessionState == null)
+            {
+                return "Progress: unbound";
+            }
+
+            var stage = latestSessionState.NormalizedStage;
+            var itemIndex = Mathf.Max(0, latestSessionState.current_item_index);
+            var errors = Mathf.Max(0, latestSessionState.consecutive_errors);
+            var completed = latestSessionState.lesson_completed;
+            var matchedOption = FindLessonOption(latestSessionState.course_id, latestSessionState.lesson_id);
+            var items = matchedOption.Items;
+
+            if (items != null && items.Length > 0)
+            {
+                if (completed || itemIndex >= items.Length)
+                {
+                    return $"Progress: {stage} {Math.Min(itemIndex, items.Length)}/{items.Length} [DONE] | err={errors}";
+                }
+
+                return $"Progress: {stage} {itemIndex + 1}/{items.Length} ({items[itemIndex]}) | err={errors}";
+            }
+
+            return completed
+                ? $"Progress: {stage} turns={latestSessionState.completed_turns} [DONE] | err={errors}"
+                : $"Progress: {stage} turns={latestSessionState.completed_turns} | err={errors}";
+        }
+
+        private LessonOption FindLessonOption(string courseId, string lessonId)
+        {
+            for (var i = 0; i < lessonOptions.Count; i++)
+            {
+                var item = lessonOptions[i];
+                if (string.Equals(item.CourseId, courseId, StringComparison.Ordinal) &&
+                    string.Equals(item.LessonId, lessonId, StringComparison.Ordinal))
+                {
+                    return item;
+                }
+            }
+
+            return default;
+        }
+
+        private static LessonTemplateDto FindLessonTemplate(LessonTemplateDto[] templates, string lessonId)
+        {
+            if (templates == null || string.IsNullOrWhiteSpace(lessonId))
+            {
+                return null;
+            }
+
+            for (var i = 0; i < templates.Length; i++)
+            {
+                var template = templates[i];
+                if (template != null &&
+                    string.Equals(template.lesson_id, lessonId, StringComparison.Ordinal))
+                {
+                    return template;
+                }
+            }
+
+            return null;
         }
 
         private T GetOrAddComponent<T>() where T : Component
@@ -959,17 +1258,19 @@ namespace ResearchAvatarAgent.UI
         private static string FormatControlSummary(
             AvatarControlDto control,
             string fallbackReason,
-            string droppedReason
+            string droppedReason,
+            string policyReason = null
         )
         {
             if (control == null)
             {
-                return "none";
+                return string.IsNullOrWhiteSpace(policyReason) ? "none" : $"none | {policyReason}";
             }
 
             var fb = string.IsNullOrWhiteSpace(fallbackReason) ? "none" : fallbackReason;
             var dropped = string.IsNullOrWhiteSpace(droppedReason) ? string.Empty : $", {droppedReason}";
-            return $"{control.expression}/{control.action} ({control.intensity:0.00}, {control.duration_ms}ms, fb={fb}{dropped})";
+            var reasonSuffix = string.IsNullOrWhiteSpace(policyReason) ? string.Empty : $" | {policyReason}";
+            return $"{control.expression}/{control.action} ({control.intensity:0.00}, {control.duration_ms}ms, fb={fb}{dropped}){reasonSuffix}";
         }
 
         private static string ShortId(string id)

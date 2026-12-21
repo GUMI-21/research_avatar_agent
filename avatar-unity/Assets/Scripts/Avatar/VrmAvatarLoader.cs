@@ -16,6 +16,12 @@ namespace ResearchAvatarAgent.Avatar
 
         public Vrm10Instance Instance { get; private set; }
 
+        /// <summary>
+        /// Raised on the main thread immediately after the runtime VRM model finishes loading
+        /// and is parented under this loader.
+        /// </summary>
+        public event Action<Vrm10Instance> AvatarLoaded;
+
         private async void Start()
         {
             var fileName = Path.GetFileName(modelFileName);
@@ -43,6 +49,16 @@ namespace ResearchAvatarAgent.Avatar
                     ct: _destroyCancellation.Token
                 );
 
+                if (this == null)
+                {
+                    if (Instance != null)
+                    {
+                        Destroy(Instance.gameObject);
+                    }
+
+                    return;
+                }
+
                 if (Instance == null)
                 {
                     Debug.LogError($"UniVRM could not load: {modelPath}", this);
@@ -55,6 +71,7 @@ namespace ResearchAvatarAgent.Avatar
                     $"Loaded avatar model: {fileName}, renderers={rendererCount}",
                     this
                 );
+                AvatarLoaded?.Invoke(Instance);
             }
             catch (OperationCanceledException)
             {

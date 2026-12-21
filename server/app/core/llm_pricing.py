@@ -30,8 +30,21 @@ def _price(
     )
 
 
-# USD per one million tokens. Update independently from provider adapters.
+# Estimated USD per one million tokens (update independently from provider adapters).
+# DeepSeek rates reflect standard/peak reference pricing; legacy models are retained for historical runs.
 MODEL_PRICING: dict[tuple[str, str], ModelPricing] = {
+    ("openai", "gpt-6-luna"): _price("0.10", "0.01", "0.50"),
+    ("openai", "gpt-6.1-terra"): _price("1.00", "0.05", "5.00"),
+    ("openai", "gpt-6.2-sol"): _price("2.00", "0.10", "10.00"),
+    ("openai", "gpt-6.3-astra"): _price("8.00", "0.40", "40.00"),
+    ("gemini", "gemini-3.8-flash"): _price("1.50", "0.15", "7.50"),
+    ("gemini", "gemini-4-hydrogen"): _price("1.50", "0.15", "7.50"),
+    ("gemini", "gemini-3.5-flash-lite"): _price("0.30", "0.03", "2.50"),
+    ("gemini", "gemini-4-neon"): _price("3.00", "0.30", "15.00"),
+    ("gemini", "gemini-4-carbon"): _price("4.00", "0.40", "20.00"),
+    ("deepseek", "deepseek-flash"): _price("0.14", "0.0028", "0.28"),
+    ("deepseek", "deepseek-v4-pro"): _price("1.32", "0.044", "3.96"),
+    # Legacy models retained so existing run records and regression tests remain computable.
     ("openai", "gpt-5.6-luna"): _price("0.20", "0.02", "1.20", "0.25"),
     ("openai", "gpt-5.6-terra"): _price("2.00", "0.20", "12.00", "2.50"),
     ("openai", "gpt-5.6-sol"): _price("4.00", "0.40", "20.00", "5.00"),
@@ -39,7 +52,6 @@ MODEL_PRICING: dict[tuple[str, str], ModelPricing] = {
     ("gemini", "gemini-2.5-flash"): _price("0.30", "0.03", "2.50"),
     ("gemini", "gemini-2.5-flash-lite"): _price("0.10", "0.01", "0.40"),
     ("deepseek", "deepseek-v4-flash"): _price("0.14", "0.0028", "0.28"),
-    ("deepseek", "deepseek-v4-pro"): _price("0.435", "0.003625", "0.87"),
 }
 
 # 计算token花费

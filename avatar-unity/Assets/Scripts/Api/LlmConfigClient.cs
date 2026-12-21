@@ -74,7 +74,7 @@ namespace ResearchAvatarAgent.Api
             var response = await SendAsync<LlmConfigResponse>(
                 ApiConfig.LlmConfigPath,
                 UnityWebRequest.kHttpVerbPOST,
-                config
+                SerializeConfigRequest(config)
             );
             if (string.IsNullOrWhiteSpace(response.provider) ||
                 string.IsNullOrWhiteSpace(response.model))
@@ -118,7 +118,7 @@ namespace ResearchAvatarAgent.Api
             }
         }
 
-        private async Task<T> SendAsync<T>(string path, string method, object body = null)
+        private async Task<T> SendAsync<T>(string path, string method, string rawJsonBody = null)
         {
             var url = $"{serverBaseUrl.TrimEnd('/')}{path}";
             using var request = new UnityWebRequest(url, method)
@@ -130,10 +130,10 @@ namespace ResearchAvatarAgent.Api
             // Backend /api/v1/llm/config requires X-Client-ID for workspace-scoped runtime settings.
             request.SetRequestHeader(ApiConfig.ClientIdHeader, ClientId);
 
-            if (body != null)
+            if (!string.IsNullOrEmpty(rawJsonBody))
             {
                 request.uploadHandler = new UploadHandlerRaw(
-                    Encoding.UTF8.GetBytes(JsonUtility.ToJson(body))
+                    Encoding.UTF8.GetBytes(rawJsonBody)
                 );
                 request.SetRequestHeader("Content-Type", "application/json; charset=utf-8");
             }
@@ -164,6 +164,81 @@ namespace ResearchAvatarAgent.Api
             }
 
             return response;
+        }
+
+        /// <summary>
+        /// Serializes LlmConfigRequest while omitting null/blank optional fields so Unity JsonUtility
+        /// does not emit empty strings (e.g. "base_url": "") that trigger backend Pydantic 422 errors.
+        /// </summary>
+        private static string SerializeConfigRequest(LlmConfigRequest config)
+        {
+            var builder = new StringBuilder(128);
+            builder.Append("{\"provider\":");
+            AppendJsonString(builder, config.provider.Trim());
+            AppendOptionalJsonField(builder, "model", config.model);
+            AppendOptionalJsonField(builder, "api_key", config.api_key);
+            AppendOptionalJsonField(builder, "base_url", config.base_url);
+            builder.Append('}');
+            return builder.ToString();
+        }
+
+        private static void AppendOptionalJsonField(StringBuilder builder, string fieldName, string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return;
+            }
+
+            builder.Append(",\"");
+            builder.Append(fieldName);
+            builder.Append("\":");
+            AppendJsonString(builder, value.Trim());
+        }
+
+        private static void AppendJsonString(StringBuilder builder, string value)
+        {
+            builder.Append('"');
+            for (var i = 0; i < value.Length; i++)
+            {
+                var c = value[i];
+                switch (c)
+                {
+                    case '"':
+                        builder.Append("\\\"");
+                        break;
+                    case '\\':
+                        builder.Append("\\\\");
+                        break;
+                    case '\b':
+                        builder.Append("\\b");
+                        break;
+                    case '\f':
+                        builder.Append("\\f");
+                        break;
+                    case '\n':
+                        builder.Append("\\n");
+                        break;
+                    case '\r':
+                        builder.Append("\\r");
+                        break;
+                    case '\t':
+                        builder.Append("\\t");
+                        break;
+                    default:
+                        if (c < 0x20)
+                        {
+                            builder.Append("\\u");
+                            builder.Append(((int)c).ToString("x4"));
+                        }
+                        else
+                        {
+                            builder.Append(c);
+                        }
+                        break;
+                }
+            }
+
+            builder.Append('"');
         }
 
         private static string NormalizeClientId(string value)

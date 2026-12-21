@@ -36,19 +36,24 @@ namespace ResearchAvatarAgent.UI
                 "Title",
                 panel.transform,
                 "Teaching Control",
-                22f,
+                21f,
                 Color.white,
                 TextAlignmentOptions.MidlineLeft
             );
-            Place(title, 0.06f, 0.87f, 0.94f, 0.97f);
+            Place(title, 0.05f, 0.88f, 0.95f, 0.97f);
 
-            CreateLabel(panel.transform, "Mode", 0.78f, 0.85f);
-            var modeDropdown = DemoUiFactory.CreateDropdown("Mode", panel.transform);
-            Place(modeDropdown, 0.06f, 0.65f, 0.94f, 0.77f);
+            // Side-by-side Mode (left) and Policy (right) dropdowns to avoid crowding the panel.
+            CreateLabel(panel.transform, "Mode", 0.05f, 0.80f, 0.48f, 0.87f);
+            var modeDropdown = CreateCompactDropdown("Mode", panel.transform);
+            Place(modeDropdown, 0.05f, 0.67f, 0.48f, 0.79f);
 
-            CreateLabel(panel.transform, "Lesson", 0.56f, 0.63f);
-            var lessonDropdown = DemoUiFactory.CreateDropdown("Lesson", panel.transform);
-            Place(lessonDropdown, 0.06f, 0.43f, 0.94f, 0.55f);
+            CreateLabel(panel.transform, "Policy", 0.52f, 0.80f, 0.95f, 0.87f);
+            var policyDropdown = CreateCompactDropdown("Policy", panel.transform);
+            Place(policyDropdown, 0.52f, 0.67f, 0.95f, 0.79f);
+
+            CreateLabel(panel.transform, "Lesson", 0.05f, 0.58f, 0.95f, 0.65f);
+            var lessonDropdown = CreateCompactDropdown("Lesson", panel.transform);
+            Place(lessonDropdown, 0.05f, 0.45f, 0.95f, 0.57f);
 
             // Five compact action buttons aligned across [0.05, 0.95] with 0.015 gaps (width 0.168 each).
             var bindButton = CreateActionButton(
@@ -57,7 +62,7 @@ namespace ResearchAvatarAgent.UI
                 "Bind",
                 new Color(0.08f, 0.48f, 0.50f)
             );
-            Place(bindButton, 0.050f, 0.28f, 0.218f, 0.39f);
+            Place(bindButton, 0.050f, 0.31f, 0.218f, 0.42f);
 
             var previewButton = CreateActionButton(
                 "Preview Nod",
@@ -65,7 +70,7 @@ namespace ResearchAvatarAgent.UI
                 "Nod",
                 new Color(0.18f, 0.42f, 0.62f)
             );
-            Place(previewButton, 0.233f, 0.28f, 0.401f, 0.39f);
+            Place(previewButton, 0.233f, 0.31f, 0.401f, 0.42f);
 
             var waveButton = CreateActionButton(
                 "Preview Wave",
@@ -73,7 +78,7 @@ namespace ResearchAvatarAgent.UI
                 "Wave",
                 new Color(0.24f, 0.48f, 0.68f)
             );
-            Place(waveButton, 0.416f, 0.28f, 0.584f, 0.39f);
+            Place(waveButton, 0.416f, 0.31f, 0.584f, 0.42f);
 
             var resetButton = CreateActionButton(
                 "Reset",
@@ -81,7 +86,7 @@ namespace ResearchAvatarAgent.UI
                 "Reset",
                 new Color(0.34f, 0.39f, 0.45f)
             );
-            Place(resetButton, 0.599f, 0.28f, 0.767f, 0.39f);
+            Place(resetButton, 0.599f, 0.31f, 0.767f, 0.42f);
 
             var cancelButton = CreateActionButton(
                 "Cancel",
@@ -89,7 +94,7 @@ namespace ResearchAvatarAgent.UI
                 "Cancel",
                 new Color(0.62f, 0.22f, 0.22f)
             );
-            Place(cancelButton, 0.782f, 0.28f, 0.950f, 0.39f);
+            Place(cancelButton, 0.782f, 0.31f, 0.950f, 0.42f);
 
             var statusCard = DemoUiFactory.CreatePanel(
                 "Status Box",
@@ -97,13 +102,13 @@ namespace ResearchAvatarAgent.UI
                 new Color(0.12f, 0.15f, 0.19f, 0.92f)
             );
             statusCard.gameObject.AddComponent<RectMask2D>();
-            Place(statusCard, 0.06f, 0.04f, 0.94f, 0.25f);
+            Place(statusCard, 0.05f, 0.03f, 0.95f, 0.28f);
 
             var statusText = DemoUiFactory.CreateText(
                 "Status",
                 statusCard.transform,
                 "Initializing teaching controls...",
-                13f,
+                12.5f,
                 new Color(0.82f, 0.86f, 0.90f),
                 TextAlignmentOptions.TopLeft
             );
@@ -124,8 +129,29 @@ namespace ResearchAvatarAgent.UI
                 resetButton,
                 cancelButton,
                 statusText,
-                waveButton
+                waveButton,
+                policyDropdown
             );
+        }
+
+        private static TMP_Dropdown CreateCompactDropdown(string name, Transform parent)
+        {
+            var dropdown = DemoUiFactory.CreateDropdown(name, parent);
+            if (dropdown.captionText != null)
+            {
+                dropdown.captionText.fontSize = 14f;
+                dropdown.captionText.textWrappingMode = TextWrappingModes.NoWrap;
+                dropdown.captionText.overflowMode = TextOverflowModes.Ellipsis;
+            }
+
+            if (dropdown.itemText != null)
+            {
+                dropdown.itemText.fontSize = 14f;
+                dropdown.itemText.textWrappingMode = TextWrappingModes.NoWrap;
+                dropdown.itemText.overflowMode = TextOverflowModes.Ellipsis;
+            }
+
+            return dropdown;
         }
 
         private static Button CreateActionButton(
@@ -151,7 +177,9 @@ namespace ResearchAvatarAgent.UI
         private static void CreateLabel(
             Transform parent,
             string value,
+            float minX,
             float minY,
+            float maxX,
             float maxY
         )
         {
@@ -159,10 +187,10 @@ namespace ResearchAvatarAgent.UI
                 $"{value} Label",
                 parent,
                 value,
-                14f,
+                13.5f,
                 new Color(0.82f, 0.85f, 0.88f)
             );
-            Place(label, 0.06f, minY, 0.94f, maxY);
+            Place(label, minX, minY, maxX, maxY);
         }
 
         private static void Place(

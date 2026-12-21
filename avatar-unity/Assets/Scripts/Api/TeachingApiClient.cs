@@ -214,9 +214,9 @@ namespace ResearchAvatarAgent.Api
         }
 
         /// <summary>
-        /// Binds a course/lesson to an owned Native Session.
-        /// Passing null (or empty course/lesson IDs) sends "{}" so the server applies its
-        /// default gojuon-en / hiragana-vowels contract without JsonUtility empty-string 422s.
+        /// Binds a course/lesson and expression_policy to an owned Native Session.
+        /// Passing null sends "{}" for default backward compatibility; passing only
+        /// expression_policy omits blank course/lesson IDs so server defaults apply cleanly.
         /// </summary>
         public async Task<TeachingSessionResponse> BindTeachingAsync(
             string sessionId,
@@ -225,11 +225,16 @@ namespace ResearchAvatarAgent.Api
         {
             var normalizedSessionId = RequireSessionId(sessionId);
             string body;
-            if (selection == null ||
-                (string.IsNullOrWhiteSpace(selection.course_id) &&
-                 string.IsNullOrWhiteSpace(selection.lesson_id)))
+            if (selection == null)
             {
                 body = "{}";
+            }
+            else if (string.IsNullOrWhiteSpace(selection.course_id) &&
+                     string.IsNullOrWhiteSpace(selection.lesson_id))
+            {
+                body = string.IsNullOrWhiteSpace(selection.expression_policy)
+                    ? "{}"
+                    : JsonUtility.ToJson(new PolicyOnlySelectionRequest(selection.expression_policy));
             }
             else
             {
@@ -246,7 +251,8 @@ namespace ResearchAvatarAgent.Api
                     selection.course_id.Trim(),
                     selection.lesson_id.Trim(),
                     selection.instruction_language,
-                    selection.target_language
+                    selection.target_language,
+                    selection.expression_policy
                 );
                 body = JsonUtility.ToJson(sanitized);
             }

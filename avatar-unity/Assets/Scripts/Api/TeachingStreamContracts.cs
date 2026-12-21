@@ -120,10 +120,21 @@ namespace ResearchAvatarAgent.Api
     }
 
     [Serializable]
+    internal sealed class WsTeachingSummaryDto
+    {
+        public int schema_version;
+        public AvatarControlDto avatar;
+        public string fallback_reason;
+        public string expression_policy;
+        public string policy_reason;
+    }
+
+    [Serializable]
     internal sealed class WsTerminalPayloadDto
     {
         public int duration_ms;
         public string error_type;
+        public WsTeachingSummaryDto teaching;
     }
 
     [Serializable]
@@ -147,6 +158,8 @@ namespace ResearchAvatarAgent.Api
         public int ReplayCount { get; }
         public bool HasMore { get; }
         public string RequestId { get; }
+        public string ExpressionPolicy { get; }
+        public string PolicyReason { get; }
 
         public TeachingStreamFrame(
             string type,
@@ -161,7 +174,9 @@ namespace ResearchAvatarAgent.Api
             int lastSequence = 0,
             int replayCount = 0,
             bool hasMore = false,
-            string requestId = null
+            string requestId = null,
+            string expressionPolicy = null,
+            string policyReason = null
         )
         {
             Type = type ?? string.Empty;
@@ -177,6 +192,8 @@ namespace ResearchAvatarAgent.Api
             ReplayCount = replayCount;
             HasMore = hasMore;
             RequestId = requestId ?? string.Empty;
+            ExpressionPolicy = string.IsNullOrWhiteSpace(expressionPolicy) ? null : expressionPolicy;
+            PolicyReason = string.IsNullOrWhiteSpace(policyReason) ? null : policyReason;
         }
     }
 
@@ -262,12 +279,15 @@ namespace ResearchAvatarAgent.Api
                     case RunStreamEventTypes.RunFailed:
                     case RunStreamEventTypes.RunCancelled:
                         var terminalEnvelope = JsonUtility.FromJson<WsTerminalFrameDto>(rawJson);
+                        var teachingSummary = terminalEnvelope?.payload?.teaching;
                         frame = new TeachingStreamFrame(
                             header.type,
                             runId: header.run_id,
                             sequence: durableSequence,
                             errorType: terminalEnvelope?.payload?.error_type,
-                            durationMs: terminalEnvelope?.payload?.duration_ms ?? 0
+                            durationMs: terminalEnvelope?.payload?.duration_ms ?? 0,
+                            expressionPolicy: teachingSummary?.expression_policy,
+                            policyReason: teachingSummary?.policy_reason
                         );
                         return true;
 
