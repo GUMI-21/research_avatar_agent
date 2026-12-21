@@ -85,6 +85,10 @@ class TeachingContextTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("lesson: hiragana-vowels", prepared.system_prompt)
         self.assertIn("state_version: 1", prepared.system_prompt)
         self.assertIn("committed_turns: 0 (not a mastery score)", prepared.system_prompt)
+        self.assertIn("expression_policy: joint_llm", prepared.system_prompt)
+        self.assertIn("lesson_title: Hiragana Vowels (あ い う え お)", prepared.system_prompt)
+        self.assertIn("current_stage: intro", prepared.system_prompt)
+        self.assertIn("current_item: あ (a) (1/5)", prepared.system_prompt)
         self.assertIn("Return only one JSON object", prepared.system_prompt)
         for field in ("run_id", "client_id", "session_id", "agent_id", "message",
                       "conversation_context", "memory_context", "memory_ids", "knowledge_context"):

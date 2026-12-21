@@ -28,7 +28,7 @@ from app.repositories import (
     SessionRepository, TeachingRepository, TeachingSessionNotFoundError,
 )
 from app.schemas.avatar import avatar_command_id, build_avatar_control_payload
-from app.schemas.teaching import TeachingChatResponse, TeachingSessionRead
+from app.schemas.teaching import LessonTemplate, TeachingChatResponse, TeachingSessionRead
 from app.services.message import MessageService
 from app.services.knowledge_context import (
     KnowledgeContextResult,
@@ -43,6 +43,7 @@ from app.services.courses import CourseCatalog
 from app.services.session_run_guard import SessionRunGuard
 from app.services.teaching import TeachingBindingConflictError, TeachingService
 from app.services.teaching_output import TeachingOutputError
+from app.services.teaching_policy import TeachingExpressionPolicyEngine, evaluate_progress
 from logs import log
 
 
@@ -265,9 +266,12 @@ class RunExecutionService:
             raise RunExecutionParentNotFoundError("Agent not found")
         teaching_request = None
         teaching_state = None
+        teaching_template = None
         if teaching:
             assert self._course_catalog is not None
-            teaching_request, teaching_state = await TeachingService(self._session, self._course_catalog).prepare_with_state(
+            teaching_request, teaching_state, teaching_template = await TeachingService(
+                self._session, self._course_catalog
+            ).prepare_turn(
                 RuntimeRequest("", client_id, agent.id, session_id, message, system_prompt=agent.system_prompt)
             )
         # 装配最近的上下文，暂定12条
@@ -606,12 +610,12 @@ class RunExecutionService:
             if streamed is not None:
                 yield streamed
         if teaching_finished is not None and not terminal_received:
-            assert teaching_state is not None
+            assert teaching_state is not None and teaching_template is not None
             run_id = run.id
             try:
                 finished_events = await self._finish_teaching(
-                    client_id, run_id, assistant_agent_id, teaching_state,
-                    teaching_finished, "".join(assistant_parts),
+                    client_id, run_id, assistant_agent_id, teaching_state, teaching_template,
+                    message, teaching_finished, "".join(assistant_parts),
                     _elapsed_ms(execution_started), time_to_first_token_ms,
                 )
             except Exception as error:
@@ -650,18 +654,43 @@ class RunExecutionService:
 
     async def _finish_teaching(
         self, client_id: str, run_id: str, agent_id: str, state: TeachingSessionRead,
-        event: RuntimeEvent, reply: str, duration_ms: int, time_to_first_token_ms: int | None,
+        template: LessonTemplate, user_message: str, event: RuntimeEvent, reply: str,
+        duration_ms: int, time_to_first_token_ms: int | None,
     ) -> tuple[StreamedRunEvent, ...]:
         presentation = event.payload.get("teaching")
         if not isinstance(presentation, dict):
             raise TeachingOutputError("missing_completed_turn")
         try:
-            result = TeachingChatResponse.model_validate({
+            llm_result = TeachingChatResponse.model_validate({
                 **presentation, "run_id": run_id, "session_id": state.session_id, "reply": reply,
             })
         except ValidationError:
             raise TeachingOutputError("invalid_runtime_result") from None
-        if not await TeachingRepository(self._session).stage_turn(client_id, state, result):
+        # 先按模板与可观察话轮线索推进进度，再由策略引擎裁定最终受控呈现（保证四处输出完全一致）。
+        progress = evaluate_progress(user_message, llm_result.reply, state, template)
+        decision = TeachingExpressionPolicyEngine.decide(
+            policy=state.expression_policy, llm_avatar=llm_result.avatar,
+            llm_fallback_reason=llm_result.fallback_reason, event=progress.event,
+        )
+        result = llm_result.model_copy(update={
+            "avatar": decision.avatar, "fallback_reason": decision.fallback_reason,
+            "expression_policy": decision.expression_policy, "policy_reason": decision.policy_reason,
+        })
+        final_event = RuntimeEvent(
+            type=event.type,
+            payload={**event.payload, "teaching": {
+                "schema_version": result.schema_version, "avatar": result.avatar.model_dump(mode="json"),
+                "fallback_reason": result.fallback_reason, "expression_policy": result.expression_policy,
+                "policy_reason": result.policy_reason,
+            }},
+        )
+        staged = await TeachingRepository(self._session).stage_turn(
+            client_id, state, result,
+            next_stage=progress.next_stage, next_item_index=progress.next_item_index,
+            next_consecutive_errors=progress.next_consecutive_errors,
+            lesson_completed=progress.lesson_completed, policy_reason=decision.policy_reason,
+        )
+        if not staged:
             raise TeachingBindingConflictError("Teaching state changed during the Run")
         await MessageRepository(self._session).append(
             client_id, state.session_id, agent_id, role="assistant", content=result.reply, run_id=run_id,
@@ -681,7 +710,7 @@ class RunExecutionService:
             commit=False,
         )
         finished = await self._process(
-            client_id, run_id, event, duration_ms=duration_ms,
+            client_id, run_id, final_event, duration_ms=duration_ms,
             time_to_first_token_ms=time_to_first_token_ms, commit=False,
         )
         # SQLite 的提交一旦发出就可能成功。等待结果，避免断连将已成功的 Run 改成取消。

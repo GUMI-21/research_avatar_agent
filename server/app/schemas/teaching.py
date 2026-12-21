@@ -136,6 +136,8 @@ class TeachingChatResponse(TeachingTurn):
     session_id: str
     run_id: str
     fallback_reason: Literal["invalid_avatar"] | None = Field(...)
+    expression_policy: ExpressionPolicyMode = "joint_llm"
+    policy_reason: str | None = None
 
 
 class TeachingPresentationRead(BaseModel):

@@ -38,6 +38,13 @@ class DemoTeachingScriptTest(unittest.IsolatedAsyncioTestCase):
             {"expression": "neutral", "action": "idle", "intensity": 0.0, "duration_ms": 0},
         )
         self.assertEqual(fallback_turn["fallback_reason"], "invalid_avatar")
+        self.assertEqual(fallback_turn["expression_policy"], "joint_llm")
+        self.assertEqual(fallback_turn["policy_reason"], "llm_fallback_neutral")
+        self.assertEqual(report["policy"], "joint_llm")
+        self.assertEqual(report["progress"]["stage"], "feedback")
+        self.assertEqual(report["progress"]["item_index"], 1)
+        self.assertEqual(report["progress"]["consecutive_errors"], 1)
+        self.assertFalse(report["progress"]["lesson_completed"])
 
         for item in turns:
             self.assertEqual(item["command_id"], f"avatar:{item['run_id']}")
@@ -54,8 +61,33 @@ class DemoTeachingScriptTest(unittest.IsolatedAsyncioTestCase):
 
         rendered = format_report(report)
         self.assertIn("あ", rendered)
+        self.assertIn("policy=joint_llm", rendered)
+        self.assertIn("reason=llm_fallback_neutral", rendered)
         self.assertIn("fallback=invalid_avatar", rendered)
+        self.assertIn("[Progress] stage=feedback", rendered)
         self.assertIn("status=OK", rendered)
+
+    async def test_inprocess_demo_rule_based_policy_overrides_avatar_and_tracks_progress(self) -> None:
+        report = await run_demo(mode="inprocess", client_id="rule-demo", policy="rule_based")
+
+        self.assertEqual(report["policy"], "rule_based")
+        turns = report["turns"]
+        self.assertEqual(len(turns), 4)
+        self.assertEqual(
+            [(t["avatar"]["expression"], t["avatar"]["action"], t["policy_reason"], t["fallback_reason"]) for t in turns],
+            [
+                ("relaxed", "wave", "rule:lesson_start", None),
+                ("happy", "nod", "rule:correct_answer", None),
+                ("neutral", "nod", "rule:incorrect_answer", None),
+                ("neutral", "nod", "rule:hint_request", None),
+            ],
+        )
+        self.assertEqual(report["progress"], {
+            "stage": "feedback", "item_index": 1, "consecutive_errors": 1, "lesson_completed": False,
+        })
+        rendered = format_report(report)
+        self.assertIn("policy=rule_based", rendered)
+        self.assertIn("reason=rule:lesson_start", rendered)
 
 
 class DemoTeachingCLITest(unittest.TestCase):
@@ -73,6 +105,7 @@ class DemoTeachingCLITest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertIn("--mode", result.stdout)
         self.assertIn("--base-url", result.stdout)
+        self.assertIn("--policy", result.stdout)
 
     def test_cli_inprocess_returns_zero_and_prints_summary(self) -> None:
         buffer = io.StringIO()

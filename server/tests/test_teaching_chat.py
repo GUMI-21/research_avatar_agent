@@ -134,10 +134,15 @@ class TeachingChatHTTPTest(unittest.TestCase):
         response = self._post(" hi ")
         self.assertEqual(response.status_code, 200)
         result = response.json()
-        self.assertEqual(set(result), {"schema_version", "reply", "avatar", "session_id", "run_id", "fallback_reason"})
+        self.assertEqual(set(result), {
+            "schema_version", "reply", "avatar", "session_id", "run_id",
+            "fallback_reason", "expression_policy", "policy_reason",
+        })
         self.assertEqual(result["reply"], "Which kana is i?")
         self.assertEqual(result["avatar"]["expression"], "happy")
         self.assertIsNone(result["fallback_reason"])
+        self.assertEqual(result["expression_policy"], "joint_llm")
+        self.assertEqual(result["policy_reason"], "llm_suggested")
         self.assertEqual(self._post("い").status_code, 200)
         self.assertEqual(len(self.llm.requests), 2)
         self.assertIn("lesson: hiragana-vowels", self.llm.requests[0].instructions)
@@ -173,7 +178,7 @@ class TeachingChatHTTPTest(unittest.TestCase):
             "avatar": result["avatar"],
             "fallback_reason": None,
             "expression_policy": "joint_llm",
-            "policy_reason": None,
+            "policy_reason": "llm_suggested",
         })
         self.assertNotIn("client_id", fetched.json())
         self.assertEqual(
@@ -193,6 +198,8 @@ class TeachingChatHTTPTest(unittest.TestCase):
         self.assertEqual(response.json()["reply"], "Try again.")
         self.assertEqual(response.json()["avatar"], AvatarControl().model_dump(mode="json"))
         self.assertEqual(response.json()["fallback_reason"], "invalid_avatar")
+        self.assertEqual(response.json()["expression_policy"], "joint_llm")
+        self.assertEqual(response.json()["policy_reason"], "llm_fallback_neutral")
         self.assertEqual(len(self.llm.requests), 1)
         [presentation] = self.client.portal.call(self._presentations)
         self.assertEqual((presentation.avatar, presentation.fallback_reason),
