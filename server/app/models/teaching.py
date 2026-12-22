@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, JSON, String, false
+from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, Index, JSON, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -50,3 +50,8 @@ class TeachingPresentationRecord(Base):
     fallback_reason: Mapped[str | None] = mapped_column(String(64))
     expression_policy: Mapped[str] = mapped_column(String(32), default="joint_llm", server_default="joint_llm")
     policy_reason: Mapped[str | None] = mapped_column(String(64), default=None)
+    # 独立情绪识别与情感教学意图审计列；非 adaptive 策略保持 NULL，便于科研组间对比。
+    emotion_label: Mapped[str | None] = mapped_column(String(32), default=None)
+    emotion_confidence: Mapped[float | None] = mapped_column(Float, default=None)
+    emotion_latency_ms: Mapped[int | None] = mapped_column(default=None)
+    affective_intent: Mapped[str | None] = mapped_column(String(64), default=None)

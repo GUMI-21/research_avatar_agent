@@ -47,9 +47,6 @@ class TeachingService:
             raise TeachingSessionNotFoundError("Session not found")
         if agent.runtime != "native":
             raise TeachingBindingConflictError("Teaching requires a Native Agent")
-        # 2A 阶段尚未接入独立情绪模块，对 adaptive 显式 fail-closed，避免静默降级混淆实验条件。
-        if selection.expression_policy == "adaptive":
-            raise TeachingBindingConflictError("Adaptive expression policy is not enabled yet")
         course = self._catalog.resolve(selection)
         repository = TeachingRepository(self._session)
         existing = await repository.get(client_id, session_id)
@@ -110,9 +107,6 @@ class TeachingService:
             raise TeachingSessionNotFoundError("Session not found")
         if agent.runtime != "native" or request.agent_id != agent.id:
             raise TeachingBindingConflictError("Teaching requires the bound Native Agent")
-        # 防止库内脏行或遗留 adaptive 配置绕过绑定校验，在调用 LLM 计费前 fail-closed 拦截。
-        if state.expression_policy == "adaptive":
-            raise TeachingBindingConflictError("Adaptive expression policy is not enabled yet")
         course = self._catalog.resolve(CourseSelection(course_id=state.course_id, lesson_id=state.lesson_id))
         if course.version_hash != state.course_version:
             raise TeachingBindingConflictError("Bound course script has changed")

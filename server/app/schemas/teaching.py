@@ -138,6 +138,10 @@ class TeachingChatResponse(TeachingTurn):
     fallback_reason: Literal["invalid_avatar"] | None = Field(...)
     expression_policy: ExpressionPolicyMode = "joint_llm"
     policy_reason: str | None = None
+    emotion_label: str | None = None
+    emotion_confidence: float | None = None
+    emotion_latency_ms: int | None = None
+    affective_intent: str | None = None
 
 
 class TeachingPresentationRead(BaseModel):
@@ -152,6 +156,10 @@ class TeachingPresentationRead(BaseModel):
     fallback_reason: Literal["invalid_avatar"] | None
     expression_policy: ExpressionPolicyMode = "joint_llm"
     policy_reason: str | None = None
+    emotion_label: str | None = None
+    emotion_confidence: float | None = None
+    emotion_latency_ms: int | None = None
+    affective_intent: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

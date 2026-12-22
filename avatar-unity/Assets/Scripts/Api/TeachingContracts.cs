@@ -72,9 +72,10 @@ namespace ResearchAvatarAgent.Api
         public const string JointLlm = "joint_llm";
         public const string Neutral = "neutral";
         public const string RuleBased = "rule_based";
+        public const string Adaptive = "adaptive";
 
         /// <summary>
-        /// Normalizes policy identifiers to a supported Phase 2A mode so JsonUtility
+        /// Normalizes policy identifiers to a supported backend mode so JsonUtility
         /// never serializes blank strings that would fail backend Pydantic validation.
         /// </summary>
         public static string Normalize(string policy, string fallback = JointLlm)
@@ -85,7 +86,10 @@ namespace ResearchAvatarAgent.Api
             }
 
             var normalized = policy.Trim().ToLowerInvariant();
-            return normalized == JointLlm || normalized == Neutral || normalized == RuleBased
+            return normalized == JointLlm ||
+                   normalized == Neutral ||
+                   normalized == RuleBased ||
+                   normalized == Adaptive
                 ? normalized
                 : fallback;
         }
@@ -217,6 +221,10 @@ namespace ResearchAvatarAgent.Api
         public string fallback_reason;
         public string expression_policy;
         public string policy_reason;
+        public string emotion_label;
+        public float emotion_confidence;
+        public int emotion_latency_ms;
+        public string affective_intent;
 
         public bool HasFallback => !string.IsNullOrWhiteSpace(fallback_reason);
 
@@ -225,6 +233,37 @@ namespace ResearchAvatarAgent.Api
 
         public string NormalizedPolicyReason =>
             string.IsNullOrWhiteSpace(policy_reason) ? null : policy_reason;
+
+        public string NormalizedEmotionLabel =>
+            string.IsNullOrWhiteSpace(emotion_label) ? null : emotion_label.Trim();
+
+        public string NormalizedAffectiveIntent =>
+            string.IsNullOrWhiteSpace(affective_intent) ? null : affective_intent.Trim();
+    }
+
+    [Serializable]
+    public sealed class TeachingPresentationDto
+    {
+        public string run_id;
+        public string command_id;
+        public string course_id;
+        public string lesson_id;
+        public string course_version;
+        public int schema_version;
+        public AvatarControlDto avatar;
+        public string fallback_reason;
+        public string expression_policy;
+        public string policy_reason;
+        public string emotion_label;
+        public float emotion_confidence;
+        public int emotion_latency_ms;
+        public string affective_intent;
+
+        public string NormalizedEmotionLabel =>
+            string.IsNullOrWhiteSpace(emotion_label) ? null : emotion_label.Trim();
+
+        public string NormalizedAffectiveIntent =>
+            string.IsNullOrWhiteSpace(affective_intent) ? null : affective_intent.Trim();
     }
 
     // Minimal workspace bootstrap contracts for creating an owned Native Session

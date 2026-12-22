@@ -184,19 +184,13 @@ class TeachingRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.put(self.path, json={})).status_code, 404)
         self.assertEqual((await self.client.get(self.path)).json(), original.json())
 
-    async def test_expression_policy_binding_idempotency_conflict_and_adaptive_guard(self) -> None:
-        # Unimplemented adaptive policy must fail closed with 409 without creating a binding.
-        adaptive = await self.client.put(self.path, json={"expression_policy": "adaptive"})
-        self.assertEqual(adaptive.status_code, 409)
-        self.assertIn("Adaptive expression policy", adaptive.json()["detail"])
-        self.assertEqual((await self.client.get(self.path)).status_code, 404)
-
+    async def test_expression_policy_binding_idempotency_and_conflict(self) -> None:
         async with self.database.session() as session:
             base_conv = await SessionRepository(session).get("client-a", self.session_id)
             assert base_conv is not None
             native_agent_id = base_conv.agent_id
 
-        for policy in ("rule_based", "neutral"):
+        for policy in ("rule_based", "neutral", "adaptive"):
             async with self.database.session() as session:
                 conv = await SessionRepository(session).create("client-a", native_agent_id)
                 await session.commit()
@@ -215,23 +209,23 @@ class TeachingRoutesTest(unittest.IsolatedAsyncioTestCase):
             conflict = await self.client.put(path, json={"expression_policy": "joint_llm"})
             self.assertEqual(conflict.status_code, 409)
 
-        # Even if a legacy/dirty DB row carries expression_policy='adaptive', prepare_with_state fails closed before LLM billing.
+        # Adaptive session prepares cleanly with expression_policy preserved for RunExecutionService.
         async with self.database.session() as session:
-            dirty_conv = await SessionRepository(session).create("client-a", native_agent_id)
-            course = self.catalog.get("gojuon-en")
-            assert course is not None
-            session.add(TeachingSessionRecord(
-                session_id=dirty_conv.id, client_id="client-a", course_id="gojuon-en",
-                lesson_id="hiragana-vowels", course_version=course.version_hash,
-                expression_policy="adaptive",
-            ))
+            adaptive_conv = await SessionRepository(session).create("client-a", native_agent_id)
             await session.commit()
+            adaptive_sid = adaptive_conv.id
+        self.assertEqual(
+            (await self.client.put(f"/api/v1/avatar/sessions/{adaptive_sid}/teaching", json={"expression_policy": "adaptive"})).status_code,
+            200,
+        )
+        async with self.database.session() as session:
             request = RuntimeRequest(
-                client_id="client-a", session_id=dirty_conv.id, agent_id=native_agent_id,
-                run_id="run-dirty", message="hi", system_prompt="Teach.",
+                client_id="client-a", session_id=adaptive_sid, agent_id=native_agent_id,
+                run_id="run-adaptive", message="hi", system_prompt="Teach.",
             )
-            with self.assertRaisesRegex(TeachingBindingConflictError, "Adaptive expression policy is not enabled yet"):
-                await TeachingService(session, self.catalog).prepare_with_state(request)
+            prepared, state = await TeachingService(session, self.catalog).prepare_with_state(request)
+            self.assertEqual(state.expression_policy, "adaptive")
+            self.assertIn("expression_policy: adaptive", prepared.system_prompt)
 
     async def test_service_rolls_back_commit_failure(self) -> None:
         async with self.database.session() as session:

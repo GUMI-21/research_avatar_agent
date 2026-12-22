@@ -69,7 +69,9 @@ class TeachingRepository:
         self, client_id: str, state: TeachingSessionRead, result: TeachingChatResponse, *,
         next_stage: TeachingStage | None = None, next_item_index: int | None = None,
         next_consecutive_errors: int | None = None, lesson_completed: bool | None = None,
-        policy_reason: str | None = None,
+        policy_reason: str | None = None, emotion_label: str | None = None,
+        emotion_confidence: float | None = None, emotion_latency_ms: int | None = None,
+        affective_intent: str | None = None,
     ) -> bool:
         # 以生成提示时的版本与策略做条件更新，避免过期轮次推进会话。
         binding = TeachingSessionRecord
@@ -111,6 +113,10 @@ class TeachingRepository:
             fallback_reason=result.fallback_reason,
             expression_policy=state.expression_policy,
             policy_reason=policy_reason,
+            emotion_label=emotion_label,
+            emotion_confidence=emotion_confidence,
+            emotion_latency_ms=emotion_latency_ms,
+            affective_intent=affective_intent,
         ))
         await self._session.flush()
         return True

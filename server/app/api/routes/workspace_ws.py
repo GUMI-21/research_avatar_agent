@@ -11,6 +11,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import BaseModel, ValidationError
 
 from app.adapters.agent import RuntimeEventType
+from app.adapters.avatar import EmotionAnalyzer
 from app.adapters.knowledge import EmbeddingClient
 from app.core.database import Database
 from app.schemas.run_stream import (
@@ -192,6 +193,7 @@ async def workspace_socket(
                     active_run,
                     getattr(websocket.app.state, "course_catalog", None),
                     getattr(websocket.app.state, "session_run_guard", None),
+                    getattr(websocket.app.state, "emotion_analyzer", None),
                 )
             )
     # WebSocket 接收消息时检测到断连
@@ -246,13 +248,14 @@ async def _stream_run(
     active_run: ActiveRun,
     course_catalog: CourseCatalog | None = None,
     session_run_guard: SessionRunGuard | None = None,
+    emotion_analyzer: EmotionAnalyzer | None = None,
 ) -> None:
     try:
         async with database.session() as session:
             # 获取agent执行器对象
             service = RunExecutionService(
                 session, registry, embedding_client, graph_checkpointer, skill_catalog,
-                course_catalog, session_run_guard,
+                course_catalog, session_run_guard, emotion_analyzer,
             )
             # 异步消费已经拆分好的 Agent 执行事件
             async with aclosing(service.stream(

@@ -137,6 +137,7 @@ class TeachingChatHTTPTest(unittest.TestCase):
         self.assertEqual(set(result), {
             "schema_version", "reply", "avatar", "session_id", "run_id",
             "fallback_reason", "expression_policy", "policy_reason",
+            "emotion_label", "emotion_confidence", "emotion_latency_ms", "affective_intent",
         })
         self.assertEqual(result["reply"], "Which kana is i?")
         self.assertEqual(result["avatar"]["expression"], "happy")
@@ -179,6 +180,10 @@ class TeachingChatHTTPTest(unittest.TestCase):
             "fallback_reason": None,
             "expression_policy": "joint_llm",
             "policy_reason": "llm_suggested",
+            "emotion_label": None,
+            "emotion_confidence": None,
+            "emotion_latency_ms": None,
+            "affective_intent": None,
         })
         self.assertNotIn("client_id", fetched.json())
         self.assertEqual(

@@ -19,6 +19,12 @@ from app.adapters.agent import (
     RuntimeEventType,
     RuntimeRequest,
 )
+from app.adapters.avatar import (
+    DialogueUtterance,
+    EmotionAnalyzer,
+    EmotionCue,
+    NeutralEmotionAnalyzer,
+)
 from app.adapters.knowledge import EmbeddingClient
 from app.core.intent import is_simple_greeting
 from app.models import MessageRecord
@@ -185,6 +191,7 @@ class RunExecutionService:
         skill_catalog: SkillCatalog | None = None,
         course_catalog: CourseCatalog | None = None,
         session_run_guard: SessionRunGuard | None = None,
+        emotion_analyzer: EmotionAnalyzer | None = None,
     ) -> None:
         self._session = session
         self._registry = registry
@@ -197,6 +204,7 @@ class RunExecutionService:
         self._skill_catalog = skill_catalog
         self._course_catalog = course_catalog
         self._session_run_guard = session_run_guard
+        self._emotion_analyzer = emotion_analyzer
 
     # 处理agent事件
     async def stream(
@@ -615,7 +623,7 @@ class RunExecutionService:
             try:
                 finished_events = await self._finish_teaching(
                     client_id, run_id, assistant_agent_id, teaching_state, teaching_template,
-                    message, teaching_finished, "".join(assistant_parts),
+                    message, recent_messages, teaching_finished, "".join(assistant_parts),
                     _elapsed_ms(execution_started), time_to_first_token_ms,
                 )
             except Exception as error:
@@ -654,8 +662,8 @@ class RunExecutionService:
 
     async def _finish_teaching(
         self, client_id: str, run_id: str, agent_id: str, state: TeachingSessionRead,
-        template: LessonTemplate, user_message: str, event: RuntimeEvent, reply: str,
-        duration_ms: int, time_to_first_token_ms: int | None,
+        template: LessonTemplate, user_message: str, recent_messages: Sequence[MessageRecord],
+        event: RuntimeEvent, reply: str, duration_ms: int, time_to_first_token_ms: int | None,
     ) -> tuple[StreamedRunEvent, ...]:
         presentation = event.payload.get("teaching")
         if not isinstance(presentation, dict):
@@ -668,20 +676,52 @@ class RunExecutionService:
             raise TeachingOutputError("invalid_runtime_result") from None
         # 先按模板与可观察话轮线索推进进度，再由策略引擎裁定最终受控呈现（保证四处输出完全一致）。
         progress = evaluate_progress(user_message, llm_result.reply, state, template)
+        emotion_cue: EmotionCue | None = None
+        if state.expression_policy == "adaptive":
+            # recent_messages 在追加本轮用户消息前读取，天然不含当前话语；仅非 adaptive 保持零额外调用。
+            history = tuple(
+                DialogueUtterance("student" if item.role == "user" else "teacher", item.content)
+                for item in recent_messages
+                if item.role in ("user", "assistant")
+            )
+            analyzer = self._emotion_analyzer or NeutralEmotionAnalyzer()
+            try:
+                emotion_cue = await analyzer.analyze_cue(
+                    user_message, language=state.instruction_language, history=history,
+                )
+            except Exception as error:
+                # 独立情绪模块异常只记脱敏告警并回退规则策略，绝不打断已完成生成的教学轮次。
+                log.warning(
+                    "teaching_emotion_failed business=avatar_teaching client_id={} run_id={} error_type={}",
+                    client_id, run_id, type(error).__name__,
+                )
         decision = TeachingExpressionPolicyEngine.decide(
             policy=state.expression_policy, llm_avatar=llm_result.avatar,
             llm_fallback_reason=llm_result.fallback_reason, event=progress.event,
+            emotion_cue=emotion_cue, consecutive_errors=progress.next_consecutive_errors,
+        )
+        # 统一记录 raw_label（如 frustrated/joy/confused）便于研究对比 MELD 7 类与教学情绪标签。
+        emotion_label = emotion_cue.raw_label[:32] if emotion_cue is not None else None
+        emotion_confidence = emotion_cue.confidence if emotion_cue is not None else None
+        emotion_latency_ms = emotion_cue.latency_ms if emotion_cue is not None else None
+        affect_fields = (
+            {
+                "emotion_label": emotion_label, "emotion_confidence": emotion_confidence,
+                "emotion_latency_ms": emotion_latency_ms, "affective_intent": decision.affective_intent,
+            }
+            if state.expression_policy == "adaptive" else {}
         )
         result = llm_result.model_copy(update={
             "avatar": decision.avatar, "fallback_reason": decision.fallback_reason,
             "expression_policy": decision.expression_policy, "policy_reason": decision.policy_reason,
+            **affect_fields,
         })
         final_event = RuntimeEvent(
             type=event.type,
             payload={**event.payload, "teaching": {
                 "schema_version": result.schema_version, "avatar": result.avatar.model_dump(mode="json"),
                 "fallback_reason": result.fallback_reason, "expression_policy": result.expression_policy,
-                "policy_reason": result.policy_reason,
+                "policy_reason": result.policy_reason, **affect_fields,
             }},
         )
         staged = await TeachingRepository(self._session).stage_turn(
@@ -689,6 +729,8 @@ class RunExecutionService:
             next_stage=progress.next_stage, next_item_index=progress.next_item_index,
             next_consecutive_errors=progress.next_consecutive_errors,
             lesson_completed=progress.lesson_completed, policy_reason=decision.policy_reason,
+            emotion_label=emotion_label, emotion_confidence=emotion_confidence,
+            emotion_latency_ms=emotion_latency_ms, affective_intent=decision.affective_intent,
         )
         if not staged:
             raise TeachingBindingConflictError("Teaching state changed during the Run")

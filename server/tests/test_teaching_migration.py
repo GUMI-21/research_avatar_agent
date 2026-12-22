@@ -75,6 +75,16 @@ class TeachingMigrationTest(unittest.TestCase):
                     presentation = connection.execute(select(TeachingPresentationRecord.__table__)).mappings().one()
                     self.assertEqual(presentation["expression_policy"], "joint_llm")
                     self.assertIsNone(presentation["policy_reason"])
+                    self.assertIsNone(presentation["emotion_label"])
+                    self.assertIsNone(presentation["emotion_confidence"])
+                    self.assertIsNone(presentation["emotion_latency_ms"])
+                    self.assertIsNone(presentation["affective_intent"])
+
+                command.downgrade(config, "20261215_23")
+                pres_23_cols = {col["name"] for col in inspect(engine).get_columns("teaching_presentations")}
+                for col_name in ("emotion_label", "emotion_confidence", "emotion_latency_ms", "affective_intent"):
+                    self.assertNotIn(col_name, pres_23_cols)
+                self.assertIn("policy_reason", pres_23_cols)
 
                 command.downgrade(config, "20261020_22")
                 session_cols = {col["name"] for col in inspect(engine).get_columns("teaching_session_states")}

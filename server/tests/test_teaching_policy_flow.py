@@ -12,6 +12,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.adapters.agent import NativeAgentRuntime
+from app.adapters.avatar import (
+    DialogueUtterance,
+    EmotionCue,
+    HeuristicEmotionAnalyzer,
+    map_raw_emotion_to_state,
+)
 from app.adapters.llm import LLMClient, LLMRequest, LLMResult, LLMStreamChunk, LLMUsage
 from app.api.router import api_router
 from app.core.database import Base, Database
@@ -46,6 +52,24 @@ class ScriptedSequenceLLM(LLMClient):
         yield LLMStreamChunk(payload, LLMProvider.MOCK, "policy-flow-test", usage=LLMUsage(20, 10))
 
 
+class RecordingEmotionAnalyzer:
+    """Spy EmotionAnalyzer delegating to HeuristicEmotionAnalyzer or scripted fallback cues."""
+
+    def __init__(self) -> None:
+        self._delegate = HeuristicEmotionAnalyzer()
+        self.calls: list[tuple[str, str, tuple[DialogueUtterance, ...]]] = []
+        self.override_cues: list[EmotionCue] = []
+
+    async def analyze(self, text: str, *, language: str = "en", history: tuple[DialogueUtterance, ...] = ()):
+        return (await self.analyze_cue(text, language=language, history=history)).state
+
+    async def analyze_cue(self, text: str, *, language: str = "en", history: tuple[DialogueUtterance, ...] = ()) -> EmotionCue:
+        self.calls.append((text, language, history))
+        if self.override_cues:
+            return self.override_cues.pop(0)
+        return await self._delegate.analyze_cue(text, language=language, history=history)
+
+
 def _turn_json(reply: str, avatar: dict[str, Any]) -> str:
     return json.dumps({"schema_version": 1, "reply": reply, "avatar": avatar}, ensure_ascii=False)
 
@@ -67,6 +91,8 @@ class TeachingPolicyFlowTest(unittest.TestCase):
         self.app.state.graph_checkpointer = None
         self.app.state.tool_approval_broker = ToolApprovalBroker()
         self.app.state.skill_catalog = None
+        self.emotion_analyzer = RecordingEmotionAnalyzer()
+        self.app.state.emotion_analyzer = self.emotion_analyzer
         self.app.include_router(api_router)
         self.headers = {"X-Client-ID": "client-a"}
         self.client = TestClient(self.app)
@@ -196,6 +222,8 @@ class TeachingPolicyFlowTest(unittest.TestCase):
         self.assertIn("all_items_covered: true", self.llm.requests[-1].instructions)
         self.assertIn("lesson_completed: True", self.llm.requests[-1].instructions)
         self.assertEqual(r10["policy_reason"], "rule:correct_answer")
+        # Non-adaptive policies must make zero calls to the independent emotion analyzer.
+        self.assertEqual(self.emotion_analyzer.calls, [])
 
     def test_neutral_and_joint_llm_policies_behave_consistently(self) -> None:
         neutral_sid = self._bind_session("neutral")
@@ -218,6 +246,117 @@ class TeachingPolicyFlowTest(unittest.TestCase):
         j2 = self.client.post("/api/v1/avatar/chat", headers=self.headers, json={"session_id": joint_sid, "message": "wrong"}).json()
         self.assertEqual(j2["avatar"], {"expression": "neutral", "action": "idle", "intensity": 0.0, "duration_ms": 0})
         self.assertEqual((j2["fallback_reason"], j2["policy_reason"]), ("invalid_avatar", "llm_fallback_neutral"))
+        self.assertEqual(self.emotion_analyzer.calls, [])
+
+    def test_adaptive_policy_end_to_end_reassurance_scaffolding_praise_and_fallback(self) -> None:
+        session_id = self._bind_session("adaptive")
+        angry_llm_avatar = {"expression": "angry", "action": "idle", "intensity": 0.9, "duration_ms": 1500}
+
+        # Turn 1 (HTTP): lesson_start -> warm_welcome; first turn history is empty.
+        self.llm.queue.append(_turn_json("Welcome! Let's learn あ (a) first.", angry_llm_avatar))
+        t1 = self.client.post("/api/v1/avatar/chat", headers=self.headers, json={"session_id": session_id, "message": "Let's start"}).json()
+        self.assertEqual((t1["expression_policy"], t1["affective_intent"]), ("adaptive", "warm_welcome"))
+        self.assertEqual(t1["avatar"], {"expression": "relaxed", "action": "wave", "intensity": 0.45, "duration_ms": 1400})
+        self.assertEqual(t1["emotion_label"], "neutral")
+        self.assertEqual(len(self.emotion_analyzer.calls), 1)
+        self.assertEqual(self.emotion_analyzer.calls[0][2], ())
+
+        # Turn 2 (HTTP): confused student -> calm_scaffolding; history carries prior turns without duplicating current input.
+        self.llm.queue.append(_turn_json("Hint: あ looks like a curly 'a'.", angry_llm_avatar))
+        t2 = self.client.post("/api/v1/avatar/chat", headers=self.headers, json={"session_id": session_id, "message": "I'm confused, can I have a hint?"}).json()
+        self.assertEqual((t2["affective_intent"], t2["emotion_label"]), ("calm_scaffolding", "confused"))
+        self.assertEqual(t2["avatar"], {"expression": "relaxed", "action": "nod", "intensity": 0.35, "duration_ms": 1000})
+        hist2 = self.emotion_analyzer.calls[-1][2]
+        self.assertEqual([u.speaker for u in hist2], ["student", "teacher"])
+        self.assertNotIn("I'm confused", [u.text for u in hist2])
+
+        # Turn 3 (HTTP): first mistake while frustrated -> warm_encouragement (never mirrors angry).
+        self.llm.queue.append(_turn_json("Not quite! Try again for あ.", angry_llm_avatar))
+        t3 = self.client.post("/api/v1/avatar/chat", headers=self.headers, json={"session_id": session_id, "message": "Ugh this is so hard! Is it い?"}).json()
+        self.assertEqual((t3["affective_intent"], t3["emotion_label"]), ("warm_encouragement", "frustrated"))
+        self.assertEqual(t3["avatar"], {"expression": "relaxed", "action": "nod", "intensity": 0.40, "duration_ms": 1100})
+
+        # Turn 4 (WS): second consecutive mistake while frustrated -> empathic_reassurance; verify 4-way consistency & AVATAR_CONTROL v1 shape.
+        self.llm.queue.append(_turn_json("Almost! Take a breath, あ is 'a'.", angry_llm_avatar))
+        ws_frames = self._run_ws_turn(session_id, "This is so frustrating, I am stuck!")
+        ctrl = next(item["payload"] for item in ws_frames if item["type"] == "avatar_control")
+        fin = next(item for item in ws_frames if item["type"] == "run_finished")
+        expected_reassure = {"expression": "relaxed", "action": "idle", "intensity": 0.45, "duration_ms": 1500}
+        self.assertEqual(set(ctrl), {"schema_version", "command_id", "avatar", "fallback_reason", "issued_at", "expires_at", "expired_action_policy"})
+        self.assertEqual(ctrl["avatar"], expected_reassure)
+        teaching_fin = fin["payload"]["teaching"]
+        self.assertEqual(teaching_fin["avatar"], expected_reassure)
+        self.assertEqual((teaching_fin["expression_policy"], teaching_fin["affective_intent"], teaching_fin["emotion_label"]), ("adaptive", "empathic_reassurance", "frustrated"))
+        pres4 = self.client.get(f"/api/v1/avatar/runs/{fin['run_id']}/presentation", headers=self.headers).json()
+        self.assertEqual(pres4["avatar"], expected_reassure)
+        self.assertEqual(
+            (pres4["expression_policy"], pres4["policy_reason"], pres4["emotion_label"], pres4["emotion_confidence"], pres4["emotion_latency_ms"], pres4["affective_intent"]),
+            ("adaptive", teaching_fin["policy_reason"], "frustrated", teaching_fin["emotion_confidence"], teaching_fin["emotion_latency_ms"], "empathic_reassurance"),
+        )
+
+        # Turn 5 (HTTP): happy student answers correctly -> enthusiastic_praise.
+        self.llm.queue.append(_turn_json("That's right! あ is a. Great job!", angry_llm_avatar))
+        t5 = self.client.post("/api/v1/avatar/chat", headers=self.headers, json={"session_id": session_id, "message": "Yay, I got it! It's あ!"}).json()
+        self.assertEqual((t5["affective_intent"], t5["emotion_label"]), ("enthusiastic_praise", "joy"))
+        self.assertEqual(t5["avatar"], {"expression": "happy", "action": "nod", "intensity": 0.65, "duration_ms": 1100})
+
+        # Turn 6 (HTTP): degraded emotion cue safely falls back to pedagogical_rule without failing the turn.
+        self.emotion_analyzer.override_cues.append(
+            EmotionCue(map_raw_emotion_to_state("neutral", 0.0), "neutral", 0.0, "emoberta", 50, "emotion_timeout")
+        )
+        self.llm.queue.append(_turn_json("Correct! い is i.", angry_llm_avatar))
+        t6 = self.client.post("/api/v1/avatar/chat", headers=self.headers, json={"session_id": session_id, "message": "い"}).json()
+        self.assertEqual((t6["affective_intent"], t6["policy_reason"]), ("pedagogical_rule", "adaptive:fallback_rule:correct_answer"))
+        self.assertEqual(t6["avatar"], {"expression": "happy", "action": "nod", "intensity": 0.5, "duration_ms": 900})
+        self.assertEqual(t6["emotion_latency_ms"], 50)
+
+    def test_adaptive_policy_isolates_emotion_analyzer_exception_and_keeps_four_way_consistency(self) -> None:
+        class BrokenEmotionAnalyzer:
+            async def analyze(self, text: str, *, language: str = "en", history=()):
+                raise RuntimeError("emotion backend crashed")
+
+            async def analyze_cue(self, text: str, *, language: str = "en", history=()):
+                raise RuntimeError("emotion backend crashed")
+
+        self.app.state.emotion_analyzer = BrokenEmotionAnalyzer()
+        session_id = self._bind_session("adaptive")
+        angry_llm = {"expression": "angry", "action": "idle", "intensity": 0.9, "duration_ms": 1500}
+
+        # Turn 1 (HTTP): exception never interrupts teaching; falls back cleanly with 4-way consistent affective_intent.
+        self.llm.queue.append(_turn_json("Welcome to hiragana!", angry_llm))
+        http_resp = self.client.post("/api/v1/avatar/chat", headers=self.headers, json={"session_id": session_id, "message": "Start"})
+        self.assertEqual(http_resp.status_code, 200)
+        body = http_resp.json()
+        self.assertEqual(body["avatar"], {"expression": "relaxed", "action": "wave", "intensity": 0.45, "duration_ms": 1400})
+        self.assertEqual(body["affective_intent"], "warm_welcome")
+        self.assertIsNone(body["emotion_label"])
+        self.assertIsNone(body["emotion_confidence"])
+        self.assertIsNone(body["emotion_latency_ms"])
+        pres1 = self.client.get(f"/api/v1/avatar/runs/{body['run_id']}/presentation", headers=self.headers).json()
+        self.assertEqual(
+            (pres1["affective_intent"], pres1["emotion_label"], pres1["emotion_confidence"], pres1["emotion_latency_ms"]),
+            (body["affective_intent"], None, None, None),
+        )
+
+        # Turn 2 (WS): correct answer after exception falls back to pedagogical_rule consistently across WS + DB.
+        self.llm.queue.append(_turn_json("That's right! あ is a.", angry_llm))
+        frames = self._run_ws_turn(session_id, "あ")
+        ctrl = next(item["payload"] for item in frames if item["type"] == "avatar_control")
+        fin = next(item for item in frames if item["type"] == "run_finished")
+        expected_rule = {"expression": "happy", "action": "nod", "intensity": 0.5, "duration_ms": 900}
+        self.assertEqual(ctrl["avatar"], expected_rule)
+        teaching_fin = fin["payload"]["teaching"]
+        self.assertEqual(teaching_fin["avatar"], expected_rule)
+        self.assertEqual(teaching_fin["affective_intent"], "pedagogical_rule")
+        self.assertEqual(teaching_fin["policy_reason"], "adaptive:fallback_rule:correct_answer")
+        self.assertIsNone(teaching_fin["emotion_label"])
+        self.assertIsNone(teaching_fin["emotion_confidence"])
+        self.assertIsNone(teaching_fin["emotion_latency_ms"])
+        pres2 = self.client.get(f"/api/v1/avatar/runs/{fin['run_id']}/presentation", headers=self.headers).json()
+        self.assertEqual(
+            (pres2["affective_intent"], pres2["policy_reason"], pres2["emotion_label"], pres2["emotion_confidence"], pres2["emotion_latency_ms"]),
+            ("pedagogical_rule", "adaptive:fallback_rule:correct_answer", None, None, None),
+        )
 
     def test_failed_and_cancelled_turns_do_not_advance_template_progress(self) -> None:
         session_id = self._bind_session("rule_based")

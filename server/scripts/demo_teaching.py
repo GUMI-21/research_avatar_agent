@@ -77,8 +77,8 @@ async def _run_pipeline(
         chat = _expect_json(await client.post("/api/v1/avatar/chat", headers=headers, json={"session_id": session_id, "message": prompt}))
         elapsed_ms, run_id = max(0, int((perf_counter() - started) * 1000)), chat["run_id"]
         pres = _expect_json(await client.get(f"/api/v1/avatar/runs/{run_id}/presentation", headers=headers))
-        if (pres["avatar"], pres["fallback_reason"], pres["expression_policy"], pres["policy_reason"]) != (
-            chat["avatar"], chat["fallback_reason"], chat["expression_policy"], chat["policy_reason"],
+        if (pres["avatar"], pres["fallback_reason"], pres["expression_policy"], pres["policy_reason"], pres["emotion_label"], pres["affective_intent"]) != (
+            chat["avatar"], chat["fallback_reason"], chat["expression_policy"], chat["policy_reason"], chat["emotion_label"], chat["affective_intent"],
         ):
             raise RuntimeError(f"Presentation mismatch for run {run_id}")
         runs = _expect_json(await client.get("/api/v1/usage/runs?limit=50", headers=headers))["runs"]
@@ -89,6 +89,7 @@ async def _run_pipeline(
         turns.append({
             "turn": index, "prompt": prompt, "run_id": run_id, "command_id": pres["command_id"], "reply": chat["reply"], "avatar": chat["avatar"],
             "fallback_reason": chat["fallback_reason"], "expression_policy": chat["expression_policy"], "policy_reason": chat["policy_reason"],
+            "emotion_label": chat.get("emotion_label"), "affective_intent": chat.get("affective_intent"),
             "elapsed_ms": elapsed_ms, "input_tokens": in_tok, "output_tokens": out_tok,
             "usage_status": "reported" if (in_tok is not None or out_tok is not None) else "unavailable",
         })
@@ -161,7 +162,8 @@ def format_report(report: dict[str, Any]) -> str:
     lines = [f"=== Avatar Teaching Demo ({report['mode']}) ===", f"client_id={report['client_id']} session_id={report['session_id']} course={report['course_id']}/{report['lesson_id']} policy={report['policy']}"]
     for item in report["turns"]:
         av = item["avatar"]
-        lines.append(f"\n[Turn {item['turn']}] user: {item['prompt']}\n  reply: {item['reply']}\n  avatar: {av['expression']}/{av['action']} intensity={av['intensity']} duration_ms={av['duration_ms']} policy={item['expression_policy']} reason={item['policy_reason'] or 'none'} fallback={item['fallback_reason'] or 'none'} command_id={item['command_id']}\n  metrics: elapsed_ms={item['elapsed_ms']} usage={item['usage_status']} tokens={item['input_tokens']}/{item['output_tokens']}")
+        affect = f" affect={item['affective_intent']}({item['emotion_label'] or 'none'})" if item.get("affective_intent") else ""
+        lines.append(f"\n[Turn {item['turn']}] user: {item['prompt']}\n  reply: {item['reply']}\n  avatar: {av['expression']}/{av['action']} intensity={av['intensity']} duration_ms={av['duration_ms']} policy={item['expression_policy']} reason={item['policy_reason'] or 'none'}{affect} fallback={item['fallback_reason'] or 'none'} command_id={item['command_id']}\n  metrics: elapsed_ms={item['elapsed_ms']} usage={item['usage_status']} tokens={item['input_tokens']}/{item['output_tokens']}")
     pv, pg = report["preview"], report["progress"]
     calls = f" llm_calls={report['llm_calls']}" if report["llm_calls"] is not None else ""
     lines.append(f"\n[Progress] stage={pg['stage']} item_index={pg['item_index']} consecutive_errors={pg['consecutive_errors']} lesson_completed={pg['lesson_completed']}\n[Preview] command_id={pv['command_id']} avatar={pv['avatar']['expression']}/{pv['avatar']['action']} policy={pv['expired_action_policy']} expires_at={pv['expires_at']}\nSummary: turns={len(report['turns'])}{calls} status=OK")
@@ -180,7 +182,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--client-id", default="teaching-demo")
     parser.add_argument("--course-id")
     parser.add_argument("--lesson-id")
-    parser.add_argument("--policy", choices=("joint_llm", "neutral", "rule_based"), default="joint_llm")
+    parser.add_argument("--policy", choices=("joint_llm", "neutral", "rule_based", "adaptive"), default="joint_llm")
     parser.add_argument("--message", action="append", dest="messages")
     args = parser.parse_args(argv)
     try:

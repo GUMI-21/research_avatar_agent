@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+from app.adapters.avatar.ports import EmotionCue
 from app.schemas.avatar import AvatarControl
 from app.schemas.chat import AvatarAction, EmotionLabel
 from app.schemas.teaching import (
@@ -19,6 +20,9 @@ TeachingEvent = Literal[
 _HINT_CUES = re.compile(r"(?:\bhint\b|\bhelp\b|\b(?:show|explain|say|once) again\b|\brepeat\b|\bdon['’]t know\b|\bdo not know\b|\bnot sure\b)", re.IGNORECASE)
 _ERROR_CUES = re.compile(r"(?:\bnot quite\b|\bnot (?:quite\s+)?(?:correct|right)\b|\b(?:isn['’]t|is not)\s+(?:quite\s+)?(?:correct|right)\b|\balmost\b|\bactually\b|\btry again\b|\bclose\b|\bincorrect\b)", re.IGNORECASE)
 _CORRECT_CUES = re.compile(r"(?:\bthat['’]s right\b|\bthat is right\b|\bcorrect\b|\bwell done\b|\bgreat job\b|\bexactly\b|\bnice work\b|\bspot on\b)", re.IGNORECASE)
+
+_ADAPTIVE_CONFIDENCE_THRESHOLD = 0.55
+_NEGATIVE_RAW_LABELS = frozenset({"frustrated", "anger", "disgust", "discouraged", "sadness", "fear"})
 
 _RULE_AVATAR_MAP: dict[TeachingEvent, AvatarControl] = {
     "lesson_start": AvatarControl(expression=EmotionLabel.RELAXED, action=AvatarAction.WAVE, intensity=0.4, duration_ms=1400),
@@ -50,6 +54,7 @@ class PolicyDecision:
     fallback_reason: Literal["invalid_avatar"] | None
     expression_policy: ExpressionPolicyMode
     policy_reason: str
+    affective_intent: str | None = None
 
 
 def _pick_stage(
@@ -95,13 +100,53 @@ def evaluate_progress(
     return TeachingProgressUpdate("neutral_turn", stage, current_index, state.consecutive_errors, state.lesson_completed)
 
 
+def _decide_adaptive(
+    *, llm_avatar: AvatarControl, llm_fallback_reason: Literal["invalid_avatar"] | None,
+    event: TeachingEvent, emotion_cue: EmotionCue | None, consecutive_errors: int,
+) -> PolicyDecision:
+    """Plan teacher expression/action from teaching event + independent emotion cue without mirroring negativity."""
+    has_cue = (
+        emotion_cue is not None
+        and emotion_cue.fallback_reason is None
+        and emotion_cue.confidence >= _ADAPTIVE_CONFIDENCE_THRESHOLD
+    )
+    raw_label = emotion_cue.raw_label.strip().lower() if emotion_cue is not None else ""
+    cue_tag = re.sub(r"[^a-z0-9_]+", "_", raw_label).strip("_") or "neutral"
+
+    def _plan(intent: str, avatar: AvatarControl, tag: str) -> PolicyDecision:
+        return PolicyDecision(avatar, None, "adaptive", f"adaptive:{intent}:{tag}"[:64], intent)
+
+    # 结课与开课优先保证清晰的教学仪式感；结课在学生正向高置信度时适度增强祝贺幅度。
+    if event == "lesson_complete":
+        intensity = 0.75 if (has_cue and emotion_cue.state.label is EmotionLabel.HAPPY) else 0.65
+        return _plan("celebrate_completion", AvatarControl(expression=EmotionLabel.HAPPY, action=AvatarAction.WAVE, intensity=intensity, duration_ms=1800), cue_tag)
+    if event == "lesson_start":
+        return _plan("warm_welcome", AvatarControl(expression=EmotionLabel.RELAXED, action=AvatarAction.WAVE, intensity=0.45, duration_ms=1400), cue_tag)
+    # 教师绝不镜像学生的愤怒或沮丧，而是按连错与突破状态切换安抚、破冰赞赏或温和鼓励。
+    if has_cue and (raw_label in _NEGATIVE_RAW_LABELS or emotion_cue.state.label in (EmotionLabel.ANGRY, EmotionLabel.SAD)):
+        if event == "repeated_error" or consecutive_errors >= 2:
+            return _plan("empathic_reassurance", AvatarControl(expression=EmotionLabel.RELAXED, action=AvatarAction.IDLE, intensity=0.45, duration_ms=1500), cue_tag)
+        if event == "correct_answer":
+            return _plan("relief_praise", AvatarControl(expression=EmotionLabel.HAPPY, action=AvatarAction.NOD, intensity=0.65, duration_ms=1200), cue_tag)
+        return _plan("warm_encouragement", AvatarControl(expression=EmotionLabel.RELAXED, action=AvatarAction.NOD, intensity=0.40, duration_ms=1100), cue_tag)
+    if has_cue and (raw_label == "confused" or (emotion_cue.state.label is EmotionLabel.SURPRISED and emotion_cue.state.valence < 0)):
+        return _plan("calm_scaffolding", AvatarControl(expression=EmotionLabel.RELAXED, action=AvatarAction.NOD, intensity=0.35, duration_ms=1000), cue_tag)
+    if has_cue and emotion_cue.state.label is EmotionLabel.HAPPY and event == "correct_answer":
+        return _plan("enthusiastic_praise", AvatarControl(expression=EmotionLabel.HAPPY, action=AvatarAction.NOD, intensity=0.65, duration_ms=1100), cue_tag)
+    # 中性或情绪模块降级时：在普通过渡轮采纳合法非负向 LLM 建议，其余回退固定教学规则表。
+    if event == "neutral_turn" and llm_fallback_reason is None and llm_avatar.expression not in (EmotionLabel.ANGRY, EmotionLabel.SAD):
+        return _plan("attentive_guidance", llm_avatar.model_copy(), event)
+    return PolicyDecision(_RULE_AVATAR_MAP[event].model_copy(), None, "adaptive", f"adaptive:fallback_rule:{event}"[:64], "pedagogical_rule")
+
+
 class TeachingExpressionPolicyEngine:
-    """Resolve the final avatar command under neutral, rule_based, or joint_llm policy modes."""
+    """Resolve the final avatar command under neutral, rule_based, joint_llm, or adaptive policy modes."""
 
     @staticmethod
     def decide(
         *, policy: ExpressionPolicyMode, llm_avatar: AvatarControl,
         llm_fallback_reason: Literal["invalid_avatar"] | None, event: TeachingEvent,
+        emotion_cue: EmotionCue | None = None, consecutive_errors: int = 0,
     ) -> PolicyDecision:
         """Select the bounded avatar control and audit reason for the configured policy."""
         if policy == "joint_llm":
@@ -112,6 +157,8 @@ class TeachingExpressionPolicyEngine:
         if policy == "rule_based":
             return PolicyDecision(_RULE_AVATAR_MAP[event].model_copy(), None, "rule_based", f"rule:{event}")
         if policy == "adaptive":
-            # 2B 接入独立 EmotionAnalyzer 前禁止静默降级，确保实验组边界严格隔离。
-            raise ValueError("Adaptive expression policy is not enabled yet")
+            return _decide_adaptive(
+                llm_avatar=llm_avatar, llm_fallback_reason=llm_fallback_reason,
+                event=event, emotion_cue=emotion_cue, consecutive_errors=consecutive_errors,
+            )
         raise ValueError(f"Unsupported expression policy: {policy}")

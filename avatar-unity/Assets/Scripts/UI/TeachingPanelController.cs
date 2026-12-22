@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading.Tasks;
 using ResearchAvatarAgent.Api;
 using ResearchAvatarAgent.Avatar;
+using ResearchAvatarAgent.Scene;
 using TMPro;
 using UniVRM10;
 using UnityEngine;
@@ -64,6 +66,7 @@ namespace ResearchAvatarAgent.UI
             "Rule-Based",
             "Joint LLM",
             "Neutral",
+            "Adaptive",
         };
 
         private static readonly string[] PolicyValues =
@@ -71,6 +74,7 @@ namespace ResearchAvatarAgent.UI
             ExpressionPolicyModes.RuleBased,
             ExpressionPolicyModes.JointLlm,
             ExpressionPolicyModes.Neutral,
+            ExpressionPolicyModes.Adaptive,
         };
 
         [SerializeField]
@@ -110,6 +114,7 @@ namespace ResearchAvatarAgent.UI
         private VrmAvatarLoader subscribedAvatarLoader;
         private VrmExpressionController expressionController;
         private VrmActionController actionController;
+        private ClassroomEnvironment classroomEnvironment;
 
         private ChatMode activeMode = ChatMode.TeachingHttp;
         private int activePolicyIndex;
@@ -121,6 +126,10 @@ namespace ResearchAvatarAgent.UI
         private string lastAvatarFallback;
         private string lastAvatarDropped;
         private string lastPolicyReason;
+        private string lastEmotionLabel;
+        private string lastAffectiveIntent;
+        private string lastTeacherReply;
+        private readonly StringBuilder wsReplyBuffer = new();
         private string lastPresentationSummary = "neutral / idle (0.00, 0ms, fb=none)";
         private string statusNote = "Ready";
         private bool isOperationBusy;
@@ -235,6 +244,7 @@ namespace ResearchAvatarAgent.UI
             }
 
             RefreshUiState();
+            SyncBlackboard();
         }
 
         private bool HandleExternalChatMessage(string message)
@@ -291,13 +301,17 @@ namespace ResearchAvatarAgent.UI
 
                 // Append plain text reply only; never mix avatar control JSON into chat history.
                 chatPanel?.AppendMessage("Teacher", response.reply);
+                lastTeacherReply = response.reply;
                 RecordPresentation(
                     response.avatar,
                     response.NormalizedFallbackReason,
                     droppedReason: null,
-                    policyReason: response.NormalizedPolicyReason
+                    policyReason: response.NormalizedPolicyReason,
+                    emotionLabel: response.NormalizedEmotionLabel,
+                    affectiveIntent: response.NormalizedAffectiveIntent
                 );
                 statusNote = $"HTTP turn completed ({ShortId(response.run_id)}).";
+                SyncBlackboard();
                 _ = RefreshProgressQuietlyAsync(avatarBridge.ActiveSessionId);
             }
             catch (Exception error)
@@ -326,6 +340,7 @@ namespace ResearchAvatarAgent.UI
         {
             isWsRunActive = true;
             activeWsRunId = null;
+            wsReplyBuffer.Clear();
             chatPanel?.SetBusy(true);
             chatPanel?.AppendMessage("You", message);
             statusNote = "Starting WS teaching turn...";
@@ -421,8 +436,12 @@ namespace ResearchAvatarAgent.UI
             latestSessionState = null;
             boundLessonLabel = "unbound";
             lastPolicyReason = null;
+            lastEmotionLabel = null;
+            lastAffectiveIntent = null;
+            lastTeacherReply = null;
             statusNote = $"Policy set to {PolicyLabels[activePolicyIndex]}. Click Bind or send.";
             RefreshUiState();
+            SyncBlackboard();
         }
 
         private void OnLessonChanged(int index)
@@ -445,8 +464,12 @@ namespace ResearchAvatarAgent.UI
             latestSessionState = null;
             boundLessonLabel = "unbound";
             lastPolicyReason = null;
+            lastEmotionLabel = null;
+            lastAffectiveIntent = null;
+            lastTeacherReply = null;
             statusNote = $"Selected {selectedLesson.DisplayLabel}. Click Bind or send.";
             RefreshUiState();
+            SyncBlackboard();
         }
 
         private async void OnBindClicked()
@@ -482,7 +505,11 @@ namespace ResearchAvatarAgent.UI
                 latestSessionState = state;
                 boundLessonLabel = $"{state.course_id}/{state.lesson_id}";
                 lastPolicyReason = null;
+                lastEmotionLabel = null;
+                lastAffectiveIntent = null;
+                lastTeacherReply = null;
                 statusNote = $"Bound {ShortId(state.session_id)} ({state.NormalizedExpressionPolicy}, {state.NormalizedStage}).";
+                SyncBlackboard("Lesson ready. Send a message to begin.");
             }
             catch (Exception error)
             {
@@ -584,8 +611,13 @@ namespace ResearchAvatarAgent.UI
             lastAvatarFallback = null;
             lastAvatarDropped = null;
             lastPolicyReason = null;
+            lastEmotionLabel = null;
+            lastAffectiveIntent = null;
+            lastTeacherReply = null;
+            wsReplyBuffer.Clear();
             lastPresentationSummary = "neutral / idle (0.00, 0ms, reset)";
             statusNote = "Avatar reset to neutral & relaxed pose.";
+            ResolveClassroomEnvironment()?.ResetBlackboard();
             RefreshUiState();
         }
 
@@ -668,6 +700,11 @@ namespace ResearchAvatarAgent.UI
 
             if (frame.Type == RunStreamEventTypes.AssistantDelta)
             {
+                if (!string.IsNullOrEmpty(frame.DeltaText))
+                {
+                    wsReplyBuffer.Append(frame.DeltaText);
+                }
+
                 chatPanel?.AppendStreamedDelta("Teacher", frame.DeltaText);
                 return;
             }
@@ -690,19 +727,29 @@ namespace ResearchAvatarAgent.UI
             }
             else
             {
-                if (!string.IsNullOrWhiteSpace(frame.PolicyReason))
+                if (wsReplyBuffer.Length > 0)
+                {
+                    lastTeacherReply = wsReplyBuffer.ToString();
+                }
+
+                if (!string.IsNullOrWhiteSpace(frame.PolicyReason) ||
+                    !string.IsNullOrWhiteSpace(frame.AffectiveIntent) ||
+                    !string.IsNullOrWhiteSpace(frame.EmotionLabel))
                 {
                     RecordPresentation(
                         lastAvatarControl,
                         lastAvatarFallback,
                         lastAvatarDropped,
-                        frame.PolicyReason
+                        frame.PolicyReason,
+                        frame.EmotionLabel,
+                        frame.AffectiveIntent
                     );
                 }
 
                 statusNote = $"WS run finished ({frame.DurationMs} ms).";
                 var completedSessionId = avatarBridge?.ActiveSessionId;
                 FinishWsRunBusyState();
+                SyncBlackboard();
                 _ = RefreshProgressQuietlyAsync(completedSessionId);
                 return;
             }
@@ -935,10 +982,15 @@ namespace ResearchAvatarAgent.UI
                 ? "legacy"
                 : (latestSessionState != null ? latestSessionState.NormalizedExpressionPolicy : PolicyValues[activePolicyIndex]);
 
+            var affectLine = policyLabel == ExpressionPolicyModes.Adaptive &&
+                (!string.IsNullOrWhiteSpace(lastAffectiveIntent) || !string.IsNullOrWhiteSpace(lastEmotionLabel))
+                ? $"\nAffect: {lastAffectiveIntent ?? "none"} ({lastEmotionLabel ?? "neutral"})"
+                : string.Empty;
+
             statusText.SetText(
                 $"Mode: {ModeLabels[(int)activeMode]} | Policy: {policyLabel}\n" +
                 $"Bound: {boundLessonLabel} ({sessionShort}) | WS: {wsState} | VRM: {vrmState}\n" +
-                $"{FormatProgressLine()}\n" +
+                $"{FormatProgressLine()}{affectLine}\n" +
                 $"Avatar: {lastPresentationSummary}\n" +
                 $"{statusNote}"
             );
@@ -997,6 +1049,7 @@ namespace ResearchAvatarAgent.UI
             }
 
             TryBindSceneAvatar();
+            ResolveClassroomEnvironment();
         }
 
         private void InitializeUiIfBound()
@@ -1150,6 +1203,7 @@ namespace ResearchAvatarAgent.UI
 
                 latestSessionState = latest;
                 RefreshUiState();
+                SyncBlackboard();
             }
             catch (Exception error)
             {
@@ -1165,19 +1219,89 @@ namespace ResearchAvatarAgent.UI
             AvatarControlDto control,
             string fallbackReason,
             string droppedReason,
-            string policyReason
+            string policyReason,
+            string emotionLabel = null,
+            string affectiveIntent = null
         )
         {
             lastAvatarControl = control;
             lastAvatarFallback = fallbackReason;
             lastAvatarDropped = droppedReason;
             lastPolicyReason = string.IsNullOrWhiteSpace(policyReason) ? null : policyReason.Trim();
+            if (emotionLabel != null || affectiveIntent != null)
+            {
+                lastEmotionLabel = string.IsNullOrWhiteSpace(emotionLabel) ? null : emotionLabel.Trim();
+                lastAffectiveIntent = string.IsNullOrWhiteSpace(affectiveIntent) ? null : affectiveIntent.Trim();
+            }
+
             lastPresentationSummary = FormatControlSummary(
                 control,
                 fallbackReason,
                 droppedReason,
                 lastPolicyReason
             );
+        }
+
+        private ClassroomEnvironment ResolveClassroomEnvironment()
+        {
+            if (classroomEnvironment == null)
+            {
+                classroomEnvironment = FindFirstObjectByType<ClassroomEnvironment>();
+            }
+
+            return classroomEnvironment;
+        }
+
+        private void SyncBlackboard(string overrideNote = null)
+        {
+            var board = ResolveClassroomEnvironment();
+            if (board == null)
+            {
+                return;
+            }
+
+            if (latestSessionState == null)
+            {
+                var header = selectedLesson.DisplayLabel;
+                var note = overrideNote ?? $"Policy: {PolicyLabels[activePolicyIndex]} · Click Bind or send a message.";
+                board.UpdateBlackboard(header, "Ready for Lesson", note);
+                return;
+            }
+
+            var matchedOption = FindLessonOption(latestSessionState.course_id, latestSessionState.lesson_id);
+            var title = string.IsNullOrWhiteSpace(matchedOption.Title)
+                ? $"{latestSessionState.course_id} / {latestSessionState.lesson_id}"
+                : matchedOption.Title;
+            var stage = latestSessionState.NormalizedStage;
+            var items = matchedOption.Items;
+            var itemIndex = Mathf.Max(0, latestSessionState.current_item_index);
+            var completed = latestSessionState.lesson_completed;
+
+            string boardHeader;
+            string focusItem;
+            if (items != null && items.Length > 0)
+            {
+                if (completed || itemIndex >= items.Length)
+                {
+                    boardHeader = $"{title} · {stage} ({items.Length}/{items.Length})";
+                    focusItem = "Lesson Complete!";
+                }
+                else
+                {
+                    boardHeader = $"{title} · {stage} ({itemIndex + 1}/{items.Length})";
+                    focusItem = items[itemIndex];
+                }
+            }
+            else
+            {
+                boardHeader = $"{title} · {stage}";
+                focusItem = completed ? "Lesson Complete!" : title;
+            }
+
+            var noteText = !string.IsNullOrWhiteSpace(overrideNote)
+                ? overrideNote
+                : (!string.IsNullOrWhiteSpace(lastTeacherReply) ? lastTeacherReply : "Send a message to practice.");
+            board.UpdateBlackboard(boardHeader, focusItem, noteText);
         }
 
         private string FormatProgressLine()

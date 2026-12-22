@@ -127,6 +127,10 @@ namespace ResearchAvatarAgent.Api
         public string fallback_reason;
         public string expression_policy;
         public string policy_reason;
+        public string emotion_label;
+        public float emotion_confidence;
+        public int emotion_latency_ms;
+        public string affective_intent;
     }
 
     [Serializable]
@@ -160,6 +164,10 @@ namespace ResearchAvatarAgent.Api
         public string RequestId { get; }
         public string ExpressionPolicy { get; }
         public string PolicyReason { get; }
+        public string EmotionLabel { get; }
+        public float EmotionConfidence { get; }
+        public int EmotionLatencyMs { get; }
+        public string AffectiveIntent { get; }
 
         public TeachingStreamFrame(
             string type,
@@ -176,7 +184,11 @@ namespace ResearchAvatarAgent.Api
             bool hasMore = false,
             string requestId = null,
             string expressionPolicy = null,
-            string policyReason = null
+            string policyReason = null,
+            string emotionLabel = null,
+            float emotionConfidence = 0f,
+            int emotionLatencyMs = 0,
+            string affectiveIntent = null
         )
         {
             Type = type ?? string.Empty;
@@ -194,6 +206,10 @@ namespace ResearchAvatarAgent.Api
             RequestId = requestId ?? string.Empty;
             ExpressionPolicy = string.IsNullOrWhiteSpace(expressionPolicy) ? null : expressionPolicy;
             PolicyReason = string.IsNullOrWhiteSpace(policyReason) ? null : policyReason;
+            EmotionLabel = string.IsNullOrWhiteSpace(emotionLabel) ? null : emotionLabel.Trim();
+            EmotionConfidence = emotionConfidence;
+            EmotionLatencyMs = emotionLatencyMs;
+            AffectiveIntent = string.IsNullOrWhiteSpace(affectiveIntent) ? null : affectiveIntent.Trim();
         }
     }
 
@@ -287,7 +303,11 @@ namespace ResearchAvatarAgent.Api
                             errorType: terminalEnvelope?.payload?.error_type,
                             durationMs: terminalEnvelope?.payload?.duration_ms ?? 0,
                             expressionPolicy: teachingSummary?.expression_policy,
-                            policyReason: teachingSummary?.policy_reason
+                            policyReason: teachingSummary?.policy_reason,
+                            emotionLabel: teachingSummary?.emotion_label,
+                            emotionConfidence: teachingSummary?.emotion_confidence ?? 0f,
+                            emotionLatencyMs: teachingSummary?.emotion_latency_ms ?? 0,
+                            affectiveIntent: teachingSummary?.affective_intent
                         );
                         return true;
 

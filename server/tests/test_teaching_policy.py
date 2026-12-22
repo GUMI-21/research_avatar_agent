@@ -3,6 +3,7 @@
 import unittest
 from datetime import datetime, timezone
 
+from app.adapters.avatar import EmotionCue, map_raw_emotion_to_state
 from app.core.settings import SERVER_ROOT
 from app.schemas.avatar import AvatarControl
 from app.schemas.chat import AvatarAction, EmotionLabel
@@ -66,11 +67,78 @@ class TeachingPolicyTest(unittest.TestCase):
         self.assertEqual(neutral.expression_policy, "neutral")
         self.assertEqual(neutral.policy_reason, "neutral_baseline")
 
-        # adaptive must fail closed until independent EmotionAnalyzer arrives in 2B.
-        with self.assertRaisesRegex(ValueError, "Adaptive expression policy is not enabled yet"):
-            TeachingExpressionPolicyEngine.decide(
-                policy="adaptive", llm_avatar=llm_control, llm_fallback_reason=None, event="correct_answer",
-            )
+        # adaptive policy resolves bounded teacher affect and affective_intent without mirroring negativity.
+        frustrated = EmotionCue(map_raw_emotion_to_state("frustrated", 0.80), "frustrated", 0.80, "heuristic", 1)
+        adaptive_reassure = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=llm_control, llm_fallback_reason=None,
+            event="repeated_error", emotion_cue=frustrated, consecutive_errors=2,
+        )
+        self.assertEqual(adaptive_reassure.avatar, AvatarControl(expression=EmotionLabel.RELAXED, action=AvatarAction.IDLE, intensity=0.45, duration_ms=1500))
+        self.assertEqual(adaptive_reassure.affective_intent, "empathic_reassurance")
+        self.assertEqual(adaptive_reassure.policy_reason, "adaptive:empathic_reassurance:frustrated")
+        self.assertLessEqual(len(adaptive_reassure.policy_reason), 64)
+
+    def test_adaptive_policy_plans_pedagogical_affect_across_emotions_and_fallbacks(self) -> None:
+        def cue(raw: str, conf: float = 0.78, fallback: str | None = None) -> EmotionCue:
+            return EmotionCue(map_raw_emotion_to_state(raw, conf), raw, conf, "heuristic", 2, fallback)
+
+        calm_llm = AvatarControl(expression=EmotionLabel.RELAXED, action=AvatarAction.NOD, intensity=0.3, duration_ms=800)
+        angry_llm = AvatarControl(expression=EmotionLabel.ANGRY, action=AvatarAction.IDLE, intensity=0.8, duration_ms=1000)
+
+        # Lesson start & completion (positive cue boosts completion intensity to 0.75).
+        d_start = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=angry_llm, llm_fallback_reason=None, event="lesson_start", emotion_cue=cue("neutral", 0.9),
+        )
+        self.assertEqual((d_start.affective_intent, d_start.avatar.expression, d_start.avatar.action, d_start.avatar.intensity), ("warm_welcome", EmotionLabel.RELAXED, AvatarAction.WAVE, 0.45))
+
+        d_done_pos = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=calm_llm, llm_fallback_reason=None, event="lesson_complete", emotion_cue=cue("joy", 0.8),
+        )
+        self.assertEqual((d_done_pos.affective_intent, d_done_pos.avatar.intensity, d_done_pos.avatar.action), ("celebrate_completion", 0.75, AvatarAction.WAVE))
+
+        d_done_neu = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=calm_llm, llm_fallback_reason=None, event="lesson_complete", emotion_cue=cue("neutral", 0.9),
+        )
+        self.assertEqual((d_done_neu.affective_intent, d_done_neu.avatar.intensity), ("celebrate_completion", 0.65))
+
+        # Negative emotions never mirror ANGRY/SAD: breakthrough -> relief_praise, other -> warm_encouragement.
+        d_relief = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=angry_llm, llm_fallback_reason=None, event="correct_answer", emotion_cue=cue("discouraged", 0.75), consecutive_errors=0,
+        )
+        self.assertEqual((d_relief.affective_intent, d_relief.avatar.expression, d_relief.avatar.action, d_relief.avatar.intensity), ("relief_praise", EmotionLabel.HAPPY, AvatarAction.NOD, 0.65))
+
+        d_encourage = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=angry_llm, llm_fallback_reason=None, event="incorrect_answer", emotion_cue=cue("anger", 0.8), consecutive_errors=1,
+        )
+        self.assertEqual((d_encourage.affective_intent, d_encourage.avatar.expression, d_encourage.avatar.action, d_encourage.avatar.intensity), ("warm_encouragement", EmotionLabel.RELAXED, AvatarAction.NOD, 0.40))
+
+        # Confused -> calm_scaffolding; happy + correct -> enthusiastic_praise.
+        d_conf = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=angry_llm, llm_fallback_reason=None, event="hint_request", emotion_cue=cue("confused", 0.7),
+        )
+        self.assertEqual((d_conf.affective_intent, d_conf.avatar.expression, d_conf.avatar.action, d_conf.avatar.intensity), ("calm_scaffolding", EmotionLabel.RELAXED, AvatarAction.NOD, 0.35))
+
+        d_praise = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=calm_llm, llm_fallback_reason=None, event="correct_answer", emotion_cue=cue("joy", 0.8),
+        )
+        self.assertEqual((d_praise.affective_intent, d_praise.avatar.expression, d_praise.avatar.action, d_praise.avatar.intensity), ("enthusiastic_praise", EmotionLabel.HAPPY, AvatarAction.NOD, 0.65))
+
+        # Neutral/degraded fallback: neutral_turn uses valid non-negative LLM suggestion, blocks negative LLM avatar.
+        d_att = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=calm_llm, llm_fallback_reason=None, event="neutral_turn", emotion_cue=cue("neutral", 0.9),
+        )
+        self.assertEqual((d_att.affective_intent, d_att.avatar), ("attentive_guidance", calm_llm))
+
+        d_block_neg = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=angry_llm, llm_fallback_reason=None, event="neutral_turn", emotion_cue=cue("neutral", 0.9),
+        )
+        self.assertEqual((d_block_neg.affective_intent, d_block_neg.avatar), ("pedagogical_rule", AvatarControl()))
+
+        d_degraded = TeachingExpressionPolicyEngine.decide(
+            policy="adaptive", llm_avatar=calm_llm, llm_fallback_reason=None, event="correct_answer",
+            emotion_cue=cue("frustrated", 0.9, fallback="emotion_timeout"),
+        )
+        self.assertEqual((d_degraded.affective_intent, d_degraded.policy_reason), ("pedagogical_rule", "adaptive:fallback_rule:correct_answer"))
 
     def test_rule_based_maps_all_seven_events_deterministically(self) -> None:
         expected: dict[TeachingEvent, tuple[EmotionLabel, AvatarAction, float, int]] = {

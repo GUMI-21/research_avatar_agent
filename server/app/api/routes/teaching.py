@@ -43,6 +43,7 @@ def get_teaching_execution(http_request: Request, database_session: DBSession) -
         database_session, state.runtime_registry,
         getattr(state, "embedding_client", None), getattr(state, "graph_checkpointer", None),
         getattr(state, "skill_catalog", None), state.course_catalog, state.session_run_guard,
+        getattr(state, "emotion_analyzer", None),
     )
 
 
