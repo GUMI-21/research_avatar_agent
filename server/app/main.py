@@ -9,6 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import SecretStr
 
 from app.adapters.agent import CodexAgentRuntime, NativeAgentRuntime
+from app.adapters.avatar import build_emotion_analyzer
 from app.adapters.knowledge import FastEmbedAdapter
 from app.api.router import api_router
 from app.core.database import Database
@@ -156,6 +157,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.course_catalog = CourseCatalog(
         settings.courses.directories, settings.courses.max_file_bytes
     )
+    app.state.emotion_analyzer = build_emotion_analyzer(settings.emotion)
     # langGraph检查点存储器,所有请求共享同一个实例。 进程内字典
     app.state.graph_checkpointer = InMemorySaver()
     app.state.embedding_client = FastEmbedAdapter(

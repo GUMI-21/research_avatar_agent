@@ -130,6 +130,16 @@ class DemoSettings(StrictSettingsModel):
     enabled: bool = False
 
 
+class EmotionSettings(StrictSettingsModel):
+    """Independent text emotion analyzer configuration (disabled, heuristic, or emoberta)."""
+
+    provider: Literal["disabled", "heuristic", "emoberta"] = "heuristic"
+    model: str = Field(default="tae898/emoberta-base", min_length=1, max_length=256)
+    timeout_seconds: float = Field(default=2.0, gt=0.0, le=30.0)
+    max_history_turns: int = Field(default=4, ge=0, le=12)
+    max_context_chars: int = Field(default=1200, ge=100, le=8000)
+
+
 class Settings(StrictSettingsModel):
     """Complete server configuration for one runtime environment."""
 
@@ -144,6 +154,7 @@ class Settings(StrictSettingsModel):
     skills: SkillSettings = Field(default_factory=SkillSettings)
     courses: CourseSettings = Field(default_factory=CourseSettings)
     demo: DemoSettings = Field(default_factory=DemoSettings)
+    emotion: EmotionSettings = Field(default_factory=EmotionSettings)
     llm: LLMSettings
 
 

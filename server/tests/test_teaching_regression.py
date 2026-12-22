@@ -407,11 +407,12 @@ class TeachingRegressionTest(unittest.TestCase):
         )
 
     def test_scenario_5_unregistered_optional_avatar_ports_have_no_side_effects(self) -> None:
-        # Verify production create_app does not auto-register optional ASR/TTS/Emotion providers.
+        # Phase 2B-1 mounts default offline HeuristicEmotionAnalyzer; speech ports remain None until Phase 3.
         fresh_app = create_app(get_settings())
         try:
-            for attr in ("speech_recognizer", "speech_synthesizer", "emotion_analyzer"):
+            for attr in ("speech_recognizer", "speech_synthesizer"):
                 self.assertIsNone(getattr(fresh_app.state, attr, None))
+            self.assertIsNotNone(getattr(fresh_app.state, "emotion_analyzer", None))
         finally:
             self.client.portal.call(fresh_app.state.database.dispose)
 
