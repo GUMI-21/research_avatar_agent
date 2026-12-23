@@ -32,10 +32,15 @@ Runs for bound Sessions. Unbound Sessions retain normal Workspace behavior.
 HTTP teaching chat uses the same chain and guard. Successful teaching Runs commit
 their replies, presentations and turn progress together. The legacy Unity API remains unchanged.
 
-Teaching will generate reply and expression suggestions in one model call,
-without a separate emotion-model request. The current Skills configuration does
-not automatically load `courses/`. See the [Avatar backend plan](../docs/zh/avatar_integration_plan.md)
-for implemented scope, subsequent batches and Unity-free acceptance.
+Teaching supports four expression policy conditions (`neutral`, `rule_based`, `joint_llm`,
+and `adaptive`) over editable per-lesson templates in `courses/gojuon-en/SKILL.md`.
+Non-`adaptive` policies make zero independent emotion calls; `adaptive` invokes the
+configured `EmotionAnalyzer` (`heuristic` deterministic baseline by default, `disabled`,
+or optional lazy-loaded local `emoberta`) and persists auditable emotion/intent columns
+on `teaching_presentations` without adding a second LLM call. The current Skills
+configuration does not automatically load `courses/`. See the
+[Avatar backend plan](../docs/zh/avatar_integration_plan.md) for implemented scope,
+subsequent phases and acceptance boundaries.
 
 ### Course discovery configuration
 
@@ -164,8 +169,36 @@ invalid input 422; unavailable dependencies/runtime 503; model configuration err
 Provider/model bodies are not returned in errors. HTTP and WS reject overlapping
 Runs on the same scoped Session in either direction. HTTP returns one full reply,
 not live status, and client disconnect is not guaranteed to cancel upstream work;
-use WS for progress/cancel. Legacy `/unity/chat` is unchanged. Text integration can
-start in Unity, while action command semantics and live scene validation remain pending.
+use WS for progress/cancel. Legacy `/unity/chat` is unchanged.
+
+### Independent emotion config and four-condition evaluation
+
+Configure the optional independent text emotion analyzer under `emotion:` in local YAML
+(defaults apply when omitted):
+
+```yaml
+emotion:
+  provider: heuristic          # disabled | heuristic | emoberta
+  model: tae898/emoberta-base  # used lazily only when provider=emoberta
+  timeout_seconds: 2.0
+  max_history_turns: 4
+  max_context_chars: 1200
+```
+
+`emoberta` imports `transformers` lazily on first inference and degrades safely to neutral
+with an auditable fallback reason if dependencies are missing or inference times out.
+Run the fixed 24-turn four-policy benchmark (`neutral` / `rule_based` / `joint_llm` / `adaptive`)
+from `server/` in Windows PowerShell:
+
+```powershell
+$env:PYTHONUTF8 = "1"
+.\.venv\Scripts\python.exe scripts\eval_teaching_policies.py --mode inprocess
+.\.venv\Scripts\python.exe scripts\eval_teaching_policies.py --mode inprocess --output-json runtime/eval_report.json --output-md runtime/eval_report.md
+.\.venv\Scripts\python.exe scripts\eval_teaching_policies.py --mode live --base-url http://127.0.0.1:8000
+```
+
+Offline `inprocess` runs validate policy logic, safety, alignment, latency and token accounting
+deterministically; live LLM teaching quality and human perceptual ratings require separate evaluation.
 
 ## Directory Layout
 

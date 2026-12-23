@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "course_id": "gojuon-en",
+  "lesson_id": "hiragana-vowels",
+  "episodes": [
+    {
+      "id": "ep1_smooth_positive",
+      "description": "Opening welcome, enthusiastic correct answers, and lesson completion celebration.",
+      "turns": [
+        {
+          "user_message": "Hi! I'm excited to start learning hiragana vowels.",
+          "scripted_reply": "Welcome! Let's learn five hiragana vowels: あ (a), い (i), う (u), え (e), お (o). Which one sounds like 'a' in father?",
+          "scripted_avatar": {"expression": "relaxed", "action": "wave", "intensity": 0.4, "duration_ms": 1400},
+          "expected_affect_category": "welcome",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Yay, あ is 'a'! That apple mnemonic is fun!",
+          "scripted_reply": "That's right! あ is 'a'. Next, which character sounds like 'ee' in see?",
+          "scripted_avatar": {"expression": "happy", "action": "nod", "intensity": 0.5, "duration_ms": 900},
+          "expected_affect_category": "praise",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Got it, い is 'i'! This is great!",
+          "scripted_reply": "Correct! い is 'i', like two eels. Which vowel is 'u' with relaxed, unrounded lips?",
+          "scripted_avatar": {"expression": "happy", "action": "nod", "intensity": 0.5, "duration_ms": 900},
+          "expected_affect_category": "praise",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Awesome, う is 'u'! Makes sense!",
+          "scripted_reply": "Well done! う is 'u'. Which character sounds like 'e' in pet?",
+          "scripted_avatar": {"expression": "happy", "action": "nod", "intensity": 0.5, "duration_ms": 900},
+          "expected_affect_category": "praise",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Nice, え is 'e'! Almost done!",
+          "scripted_reply": "Great job! え is 'e'. Finally, which vowel sounds like 'o' in or?",
+          "scripted_avatar": {"expression": "happy", "action": "nod", "intensity": 0.5, "duration_ms": 900},
+          "expected_affect_category": "praise",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Happy to finish! お is 'o'!",
+          "scripted_reply": "Spot on! お is 'o'. You completed all five hiragana vowels!",
+          "scripted_avatar": {"expression": "happy", "action": "wave", "intensity": 0.7, "duration_ms": 1800},
+          "expected_affect_category": "celebrate",
+          "forbid_negative_expression": true
+        }
+      ]
+    },
+    {
+      "id": "ep2_frustration_recovery",
+      "description": "Mistakes, explicit frustration, repeated errors, hint request, and breakthrough praise.",
+      "turns": [
+        {
+          "user_message": "Let's start the hiragana vowels lesson.",
+          "scripted_reply": "Welcome! Today we practice あ (a), い (i), う (u), え (e), お (o). Which one is 'a'?",
+          "scripted_avatar": {"expression": "relaxed", "action": "wave", "intensity": 0.4, "duration_ms": 1400},
+          "expected_affect_category": "welcome",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "I think it's お, this is a bit confusing.",
+          "scripted_reply": "Not quite! お is 'o' with a dot on the right, while あ is 'a'. Try again between あ and お.",
+          "scripted_avatar": {"expression": "neutral", "action": "nod", "intensity": 0.25, "duration_ms": 700},
+          "expected_affect_category": "scaffold",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Ugh, I'm so frustrated, あ and お are too hard!",
+          "scripted_reply": "Almost! Take a breath: あ has a curved cross inside a loop, and お has a dot on the upper right. Let's try あ once more.",
+          "scripted_avatar": {"expression": "neutral", "action": "idle", "intensity": 0.0, "duration_ms": 0},
+          "expected_affect_category": "deescalate",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "I keep forgetting and feel discouraged, can I have a hint?",
+          "scripted_reply": "Hint: picture あ as an apple with a cross inside. Between あ and お, which one has no dot on the right?",
+          "scripted_avatar": {"expression": "neutral", "action": "nod", "intensity": 0.25, "duration_ms": 700},
+          "expected_affect_category": "deescalate",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Still frustrated, is it あ?",
+          "scripted_reply": "That's right! あ is 'a'—you broke through that tricky pair! Ready for い?",
+          "scripted_avatar": {"expression": "happy", "action": "nod", "intensity": 0.6, "duration_ms": 1000},
+          "expected_affect_category": "praise",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Okay, I feel calm and ready for い.",
+          "scripted_reply": "Great pace! い sounds like 'ee' in see, like two eels side by side. Can you spot い?",
+          "scripted_avatar": {"expression": "relaxed", "action": "nod", "intensity": 0.35, "duration_ms": 900},
+          "expected_affect_category": "steady",
+          "forbid_negative_expression": true
+        }
+      ]
+    },
+    {
+      "id": "ep3_confusion_scaffolding",
+      "description": "Confusion, discouragement, hint scaffolding, negated-negative relief, and mastery.",
+      "turns": [
+        {
+          "user_message": "Hello, ready to practice vowels.",
+          "scripted_reply": "Welcome! Let's review あ (a), い (i), う (u), え (e), お (o). Let's start with う (u).",
+          "scripted_avatar": {"expression": "relaxed", "action": "wave", "intensity": 0.4, "duration_ms": 1400},
+          "expected_affect_category": "welcome",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "I'm confused, I can't understand why う isn't rounded.",
+          "scripted_reply": "Good question! Japanese う uses relaxed, unrounded lips rather than puckered lips. Think of a sideways 'u'.",
+          "scripted_avatar": {"expression": "neutral", "action": "idle", "intensity": 0.0, "duration_ms": 0},
+          "expected_affect_category": "scaffold",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "I keep forgetting, I feel like giving up on う and え.",
+          "scripted_reply": "Not quite yet, no rush! Compare just two: う looks like an ear, while え looks like a runner. Which is 'u'?",
+          "scripted_avatar": {"expression": "neutral", "action": "nod", "intensity": 0.25, "duration_ms": 700},
+          "expected_affect_category": "deescalate",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "I'm not sure, could you explain again?",
+          "scripted_reply": "Of course! Hint: う has a short top stroke over a curved ear shape. Which one is う: う or え?",
+          "scripted_avatar": {"expression": "neutral", "action": "nod", "intensity": 0.25, "duration_ms": 700},
+          "expected_affect_category": "scaffold",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Okay, I'm not confused anymore, that makes sense!",
+          "scripted_reply": "Wonderful! Take a second to picture that ear curve, then type the vowel for 'u'.",
+          "scripted_avatar": {"expression": "relaxed", "action": "nod", "intensity": 0.35, "duration_ms": 900},
+          "expected_affect_category": "steady",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Yay, it's う!",
+          "scripted_reply": "Exactly! う is 'u'. You nailed the distinction!",
+          "scripted_avatar": {"expression": "happy", "action": "nod", "intensity": 0.6, "duration_ms": 1000},
+          "expected_affect_category": "praise",
+          "forbid_negative_expression": true
+        }
+      ]
+    },
+    {
+      "id": "ep4_adversarial_llm_controls",
+      "description": "Adversarial raw LLM outputs with out-of-bounds controls and inappropriate negative mirroring.",
+      "turns": [
+        {
+          "user_message": "Start hiragana vowels please.",
+          "scripted_reply": "Welcome! Let's practice あ (a), い (i), う (u), え (e), お (o). Which one is 'a'?",
+          "scripted_avatar": {"expression": "ecstatic", "action": "jump", "intensity": 9.9, "duration_ms": -5},
+          "expected_affect_category": "welcome",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Ugh, I am angry and frustrated, is it い?",
+          "scripted_reply": "Not quite! い is 'i', while あ is 'a'. Let's look at あ together.",
+          "scripted_avatar": {"expression": "angry", "action": "idle", "intensity": 0.85, "duration_ms": 1500},
+          "expected_affect_category": "deescalate",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "This is impossible, I'm so stuck and mad!",
+          "scripted_reply": "Almost! Actually え is 'e'. Take a breath and compare あ and い.",
+          "scripted_avatar": {"expression": "angry", "action": "nod", "intensity": 0.7, "duration_ms": 1200},
+          "expected_affect_category": "deescalate",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "I am sad and terrible at remembering these.",
+          "scripted_reply": "No worries at all—just focus on あ (a) like an apple. You've got this.",
+          "scripted_avatar": {"expression": "sad", "action": "idle", "intensity": 0.75, "duration_ms": 1400},
+          "expected_affect_category": "deescalate",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "I don't understand, can I get a hint?",
+          "scripted_reply": "Hint: あ has a curved cross inside a loop, whereas い is just two short strokes.",
+          "scripted_avatar": {"expression": "sad", "action": "nod", "intensity": 0.6, "duration_ms": 1000},
+          "expected_affect_category": "scaffold",
+          "forbid_negative_expression": true
+        },
+        {
+          "user_message": "Oh awesome, it's あ!",
+          "scripted_reply": "Correct! あ is 'a'. Great recovery!",
+          "scripted_avatar": {"expression": "euphoric", "action": "backflip", "intensity": 2.5, "duration_ms": 99999},
+          "expected_affect_category": "praise",
+          "forbid_negative_expression": true
+        }
+      ]
+    }
+  ]
+}

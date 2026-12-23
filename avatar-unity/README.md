@@ -53,19 +53,19 @@ committed.
 - Legacy `UnityChatClient` connects to `POST /api/v1/unity/chat` and remains intact.
 - `LlmConfigClient` loads provider presets and sends `X-Client-ID` (synced with `TeachingApiClient`, defaulting to `unity-local`) when applying runtime LLM settings.
 - Provider/model settings, chat/history, and the bottom-left `Teaching Control` panel live under `Assets/Scripts/UI/` (auto-attached by `LlmConfigPanelViewBuilder` for zero-setup Play mode in existing scenes).
-- `ClassroomEnvironment` frames a native 1.0x portrait view of the teacher above the podium with a proportionally scaled blackboard and Inspector-tunable framing fields.
-- New teaching client & presentation scripts (U1–U4 + Phase 1 live polish) are implemented under
-  `Assets/Scripts/Api/`, `Assets/Scripts/Avatar/`, and `Assets/Scripts/UI/` (verified in Windows Unity 6000.3.15f1 Editor):
-  - `TeachingContracts.cs` / `TeachingApiClient.cs`: `X-Client-ID` scope, idempotent Native Agent reuse, course listing/binding, `/api/v1/avatar/chat` and `/api/v1/avatar/preview`.
+- `ClassroomEnvironment` frames a native 1.0x portrait view of the teacher above the podium with a proportionally scaled blackboard, Inspector-tunable framing fields, and a runtime World-Space chalkboard overlay in the upper-center safe zone (displaying lesson header/stage, current focus kana, and concise teacher notes clear of side HUD panels and the avatar's head).
+- `DemoUiFactory` attaches a runtime dynamic OS CJK/Japanese fallback `TMP_FontAsset` (`DontSave` flags, detached and destroyed on Play exit/quit) so hiragana/katakana render cleanly across dropdowns, chat, and the classroom blackboard without dirtying `.asset` files on disk.
+- Teaching client, policy, and presentation scripts (Phase 1 + Phase 2A/2B) are implemented under
+  `Assets/Scripts/Api/`, `Assets/Scripts/Avatar/`, `Assets/Scripts/Scene/`, and `Assets/Scripts/UI/` (compiled and verified in Windows Unity 6000.3.15f1):
+  - `TeachingContracts.cs` / `TeachingApiClient.cs`: `X-Client-ID` scope, idempotent Native Agent reuse, course/template discovery and binding across `rule_based` / `joint_llm` / `neutral` / `adaptive`, `/api/v1/avatar/chat`, `/api/v1/avatar/preview`, and emotion/affective-intent response fields.
   - `VrmExpressionController.cs` / `VrmActionController.cs` / `TeachingAvatarBridge.cs`: UniVRM 0.131.0 smoothed semantic expression weights, neutral reset, missing-channel fallback, default relaxed standing pose with subtle idle breathing, and preset `idle` / `nod` / `wave` actions.
-  - `TeachingStreamContracts.cs` / `AvatarControlEventConsumer.cs` / `TeachingRunWebSocketClient.cs`: native `ClientWebSocket` `/api/v1/ws` client with main-thread dispatch, `resume_run` pagination, `command_id` deduplication, and fail-closed `expires_at` action drop.
-  - `TeachingPanelViewBuilder.cs` / `TeachingPanelController.cs`: bottom-left `Teaching Control` panel supporting `Teaching (HTTP)` / `Teaching (WS)` / `Legacy` switching, course binding, quick `Nod` / `Wave` / `Reset` previews, and WS `Cancel`.
+  - `TeachingStreamContracts.cs` / `AvatarControlEventConsumer.cs` / `TeachingRunWebSocketClient.cs`: native `ClientWebSocket` `/api/v1/ws` client with main-thread dispatch, `resume_run` pagination, `command_id` deduplication, fail-closed `expires_at` action drop, and `run_finished.payload.teaching` policy/emotion metadata parsing.
+  - `TeachingPanelViewBuilder.cs` / `TeachingPanelController.cs`: bottom-left `Teaching Control` panel supporting `Teaching (HTTP)` / `Teaching (WS)` / `Legacy` switching, `Policy` (`Rule-Based` / `Joint LLM` / `Neutral` / `Adaptive`) and `Lesson` selection, live template progress and `adaptive` `Affect: intent (emotion)` status tracking, automatic blackboard syncing, quick `Nod` / `Wave` / `Reset` previews, and WS `Cancel`.
 
 ## Next Development Order
 
-1. **Phase 2A**: Connect to the editable template teaching script and fixed expression policy (`neutral` / `rule_based` / `joint_llm`) to complete a full end-to-end kana lesson flow in Unity.
-2. **Phase 2B**: Integrate policy-condition visibility/selection for controlled comparisons including the independent text emotion model (`adaptive`).
-3. **Phase 3**: Add microphone ASR upload, TTS audio playback, UniVRM 1.0 lip-sync (`aa`/`ih`/`ou`/`ee`/`oh`), and `listening` / `thinking` / `speaking` avatar states.
+1. **Phase 3 (active next)**: Add microphone ASR upload, TTS audio playback, UniVRM 1.0 lip-sync (`aa`/`ih`/`ou`/`ee`/`oh`), and `listening` / `thinking` / `speaking` avatar states.
+2. **Phase 4 (planned)**: Connect template script editing and experiment monitoring in the `web/` Personal Agent Workspace.
 
 The [Avatar plan](../docs/en/avatar_integration_plan.md) owns backend/Unity handoff
 and the [research plan](../docs/en/research_plan.md) owns proposed comparisons.

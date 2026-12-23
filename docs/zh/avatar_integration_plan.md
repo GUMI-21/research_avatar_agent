@@ -14,7 +14,7 @@ Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研�
 - 仓库根目录 courses/gojuon-en/SKILL.md：英文教学脚本，覆盖平假名元音、其余行及片假名复习。
 - CourseSelection：课程/课节 ID、英语讲解和日语学习目标的契约。
 - TeachingTurn / AvatarControl：版本化回复与模型表情参数的严格校验，缺省使用 neutral/idle。
-- SpeechRecognizer、SpeechSynthesizer、EmotionAnalyzer：协议接口，无实际 Provider 或自动调用。
+- SpeechRecognizer、SpeechSynthesizer 仍为协议接口；EmotionAnalyzer 已提供独立文本情绪识别适配器（`disabled`、`heuristic` 确定性基线、以及按需懒加载本地 `EmoBERTa` 适配器，默认零重依赖）。
 - CourseCatalog：复用 Skill 解析器，在允许目录发现和校验课程/课节，维护版本化内存快照；Server 创建应用时单独加载课程目录。
 - TeachingSessionRecord / TeachingRepository：每个对话一份教学配置，保存课程/课节、脚本哈希、已提交轮数和状态版本；创建/查询按 client_id 隔离，由调用方提交事务。
 - 课程列表及教学配置 GET/PUT：仅允许自己的 Native Session 绑定真实课程/课节，固定脚本哈希；同配置重复请求幂等，切课/升级暂拒绝。
@@ -25,16 +25,17 @@ Workspace 工程基线见 [路线图](internship_agent_workspace_plan.md)，研�
 - 教学成功事务：原子提交回复、呈现记录、轮次进度、Run 成功状态和终态事件。提交成功后才对外发送成功终态。
 - `avatar_control` 事件、呈现查询与 JSON 预览：教学成功事务在同一提交中写入 `avatar_control`（含确定性 `command_id`、`issued_at`/`expires_at` 与 `expired_action_policy=drop`）并紧邻 `run_finished` 前发出，重放保留原时间戳；新增 `GET /avatar/runs/{run_id}/presentation` 与无副作用 `POST /avatar/preview`。
 - 客户端事件兼容与 Windows 断连修复（批次 10）：修复 WS 断连取消打断 `aiosqlite` 写锁与回滚后 `MissingGreenlet` 竞态；`web/` 正式兼容 `avatar_control` 扩展事件，教学聊天气泡仅展示纯文本 `reply`，Inspector 展示呈现参数、降级原因与过期状态，普通 Workspace 不受影响。
-- Unity U1–U4（代码已实现，待 Windows Unity Editor 编译与实机验收）：保留旧 `UnityChatClient` 兼容，新增 `TeachingContracts` / `TeachingApiClient`（`X-Client-ID`、幂等复用 Native Agent、课程发现/绑定、`/avatar/chat` 与 `/avatar/preview`）、`VrmExpressionController`（UniVRM 0.131.0 平滑表情权重过渡、到期回中性与缺失通道回退）、`VrmActionController`（基于初始局部姿态的有界 `nod` 点头与 `wave` 安全回退）、`TeachingAvatarBridge` 及 `TeachingStreamContracts` / `AvatarControlEventConsumer` / `TeachingRunWebSocketClient`（原生 `ClientWebSocket`、主线程分发、`command_id` 去重与 `expires_at` 过期丢弃）。
+- Unity U1–U4（已通过 Windows Unity 编译与实机验收）：保留旧 `UnityChatClient` 兼容，新增 `TeachingContracts` / `TeachingApiClient`（`X-Client-ID`、幂等复用 Native Agent、课程发现/绑定、`/avatar/chat` 与 `/avatar/preview`）、`VrmExpressionController`（UniVRM 0.131.0 平滑表情权重过渡、到期回中性与缺失通道回退）、`VrmActionController`（基于初始局部姿态的有界 `nod` 点头与 `wave` 安全回退）、`TeachingAvatarBridge` 及 `TeachingStreamContracts` / `AvatarControlEventConsumer` / `TeachingRunWebSocketClient`（原生 `ClientWebSocket`、主线程分发、`command_id` 去重与 `expires_at` 过期丢弃）。
 - 错误/取消/断连/用量专项回归（批次 11）：加固 `RunExecutionService` 取消回滚防二次取消与终态标志，新增 `test_teaching_regression.py` 覆盖坏输出、非法 avatar 回退一致性、取消/断连/重放幂等与跨 client 隔离、单次 LLM 用量对照及可选端口零副作用。
 - Windows 端到端教学演示与协议交付（批次 12）：新增 `server/scripts/demo_teaching.py`（支持 `--mode inprocess` 离线 4 轮复现含 `invalid_avatar` 降级与 `--mode live` 真实模型联调）及 `test_demo_teaching_script.py`，并在 `server/docs/api.md` 补全 `Avatar Teaching API` 与 WS `avatar_control` 协议文档。
 - Unity 第一阶段联调收口：新增左下 `Teaching Control` 零配置一键 Play 面板（支持 `Teaching (HTTP)` / `Teaching (WS)` / `Legacy` 切换、课节绑定、`Nod`/`Wave`/`Reset`/`Cancel` 按钮）、修复 `LlmConfigClient` 统一发送 `X-Client-ID`、升级 `VrmActionController` 自然放松默认站姿+呼吸微动+`wave` 挥手、以及 `ClassroomEnvironment` 1.0x 原生清晰半身教室构图与黑板缩放。
+- 第二阶段 2A（模板教学脚本与固定规则策略，已完成）：扩展 `LessonTemplate` 与 `CourseCatalog` 校验，持久化 `expression_policy` / `current_stage` / `current_item_index` / `consecutive_errors` / `lesson_completed` 与 `policy_reason`，实现服务端模板步进上下文注入与 `neutral` / `rule_based` / `joint_llm` 固定规则策略引擎；Unity 端接入 `Policy` 下拉框、实时阶段/条目进度展示与运行时动态 CJK/假名回退字体。
+- 第二阶段 2B（独立情绪模块、解耦 `adaptive` 策略与四组对照评测，已完成）：新增 `DialogueUtterance` / `EmotionCue`、`NeutralEmotionAnalyzer` / `HeuristicEmotionAnalyzer` / 懒加载 `EmoBertaEmotionAnalyzer` 及 `EmotionSettings`；实现 EmpaAva 风格解耦 `adaptive` 策略（绝不镜像学生愤怒/沮丧，非 `adaptive` 零额外调用，情绪模块异常自动隔离降级）并持久化 `emotion_label` / `emotion_confidence` / `emotion_latency_ms` / `affective_intent` 审计列；升级 `courses/gojuon-en/SKILL.md` 为四步微循环真实五十音教学法与高频易混假名对照；新增 24 轮固定多情绪场景集与 `server/scripts/eval_teaching_policies.py` 四组条件自动化对照评测脚本；Unity 端新增 `Adaptive` 选项、状态框情绪/意图追踪与 `ClassroomEnvironment` 黑板上方安全区 World-Space 板书联动（已通过 Windows Unity 6000.3.15f1 编译验证）。
 
 课程已可通过 API 查询和选择，但不自动注册为普通 Agent Skill。
 RunExecutionService 与 WebSocket 已根据 Session 绑定启用教学模式；未绑定 Session 继续普通 Workspace 路径。
-**第一阶段（基础工程与 3D 联调闭环）已全部完成。** 后续按四阶段蓝图推进：
-- **第二阶段（当前推进）**：先做 **2A（可修改模板教学脚本 Demo + 固定规则情感策略 `neutral`/`rule_based`/`joint_llm` 跑通完整一节课）**，再做 **2B（接入独立文本情绪模块如 EmoBERTa 候选 + 解耦 `adaptive` 情感教学策略 + 四组条件自动化评测）**。
-- **第三阶段（后续）**：接入已预留的语音模块（ASR/TTS）与 Unity 口型同步、`listening`/`thinking`/`speaking` 状态。
+**第一阶段（基础工程与 3D 联调闭环）与第二阶段（2A 模板步进 + 2B 独立情绪模块、解耦 `adaptive` 策略与四组对照评测）均已完成。** 后续按四阶段蓝图推进：
+- **第三阶段（当前下一步）**：接入已预留的语音模块（ASR/TTS）与 Unity 口型同步、`listening`/`thinking`/`speaking` 状态。
 - **第四阶段（后续）**：在现有 `web/` Workspace 中完善模板教学脚本在线编写/校验/热刷新与实验控制台。
 
 ## 一、课程体验与首版范围

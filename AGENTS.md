@@ -19,8 +19,8 @@
 - [Avatar 计划](docs/zh/avatar_integration_plan.md) 是当前开发阶段与批次入口；[研究计划](docs/zh/research_plan.md) 维护研究问题、情感策略与评估设计；[Workspace 路线图](docs/zh/internship_agent_workspace_plan.md) 与 [Tool/MCP/Skill 计划](docs/zh/tool_mcp_skill_plan.md) 保留 Workspace 工程基线和验收边界。
 - 四阶段状态与优先顺序：
   1. **第一阶段（已完成）**：后端批次 1–12（课程发现/绑定、联合解析、HTTP/WS 桥接与守卫、呈现与轮次原子提交、`avatar_control` 事件/查询/预览、`web/` 事件兼容、回归与端到端演示）与 Unity U1–U4 + 联调面板（新教学 HTTP/WS 客户端、UniVRM 1.0 平滑表情、自然放松默认站姿+呼吸+`nod`/`wave`、1.0x 原生半身教室视角、一键 Play 联调面板与 `X-Client-ID` 同步）均已实现并通过实机/编译验收。
-  2. **第二阶段（当前推进）**：先做 **2A（可修改模板教学脚本 Demo + 固定规则情感策略 `neutral`/`rule_based`/`joint_llm` 跑通完整一节教学进程）**，再做 **2B（接入独立文本情绪模块如 EmoBERTa 候选 + 解耦的 `adaptive` 情感教学策略 + 四组条件自动化对照评测）**。
-  3. **第三阶段（后续）**：接入已预留的语音互动模块（ASR/TTS）与 Unity 口型同步、`listening`/`thinking`/`speaking` 状态。
+  2. **第二阶段（已完成：2A + 2B）**：已交付可修改模板教学脚本（结合真实日语五十音四步微循环教学法与高频易混假名对照）、服务端模板步进与固定规则策略（`neutral`/`rule_based`/`joint_llm`）、独立文本情绪识别 Port/适配器（`disabled`/`heuristic`/懒加载本地 `EmoBERTa`）、解耦的 `adaptive` 情感教学策略与情绪审计落库、固定 24 轮四组条件自动化对照评测脚本，以及 Unity 端 `Policy` 四条件切换、情绪/意图追踪、运行时 CJK/假名回退字体与教室黑板 World-Space 板书联动。
+  3. **第三阶段（当前下一步）**：接入已预留的语音互动模块（ASR/TTS）与 Unity 口型同步、`listening`/`thinking`/`speaking` 状态。
   4. **第四阶段（后续）**：在现有 `web/` Personal Agent Workspace 内完善模板教学脚本编写/热刷新、策略条件配置与实验控制台。Google 真实账号联调继续后置。
 - 主开发与验收环境为 **Windows**（`server/.venv/Scripts/python.exe` 并设置 `$env:PYTHONUTF8 = "1"`），允许 Unity 同步开发与实机验收，同时保留旧 `/unity/chat` 兼容性。
 - 已有文本 RAG 与 Workspace 工具链维持回归可用；真实 Vault 调优、图片关系、OCR、Qdrant 与完整 Context Inspector 后置。
